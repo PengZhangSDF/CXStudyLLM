@@ -112,23 +112,6 @@ async function useFile(file) {
   });
 }
 
-function createTestImage() {
-  const alphabet = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ";
-  const code = Array.from(crypto.getRandomValues(new Uint8Array(8)), (byte) => alphabet[byte % alphabet.length]).join("");
-  const canvas = document.createElement("canvas");
-  canvas.width = 640;
-  canvas.height = 200;
-  const context = canvas.getContext("2d");
-  context.fillStyle = "white";
-  context.fillRect(0, 0, 640, 200);
-  context.fillStyle = "black";
-  context.font = "bold 82px monospace";
-  context.textAlign = "center";
-  context.textBaseline = "middle";
-  context.fillText(code, 320, 100);
-  return { code, url: canvas.toDataURL("image/png") };
-}
-
 async function sendImage(test) {
   if (sending || preparing || (!test && !imageUrl)) return;
   const key = ui.key.value.trim();
@@ -146,15 +129,15 @@ async function sendImage(test) {
   status(target, test ? "正在验证模型能否读取测试图…" : "正在发送截图并等待解答…");
   const started = performance.now();
   try {
-    const sample = test ? createTestImage() : null;
+    const sample = test ? CxVision.testImage() : null;
     const prompt = sample
-      ? "Read the 8-character code in the attached image. Return the code only."
+      ? CxVision.testPrompt
       : ui.question.value.trim() || defaultPrompt;
     const result = await requestImage({ ...currentService(), key }, prompt, sample?.url ?? imageUrl);
     const timing = " · " + result.model + " · " + ((performance.now() - started) / 1000).toFixed(1) + " 秒";
     ui.answer.hidden = false;
     if (sample) {
-      const matched = result.answer.replace(/^[\s`"']+|[\s`"']+$/g, "").toUpperCase() === sample.code;
+      const matched = CxVision.matchesTestImage(result.answer, sample);
       ui.answer.textContent = "图中字符　" + sample.code + "\n模型返回　" + result.answer;
       status(target, (matched ? "图片自检通过" : "图片自检未通过，模型返回的字符与图中不一致") + timing, !matched);
     } else {
@@ -213,10 +196,15 @@ ui.model.placeholder = CxVision.defaultModel;
 updateServiceLabel();
 try {
   const { screenshotService, studyConfig } = await chrome.storage.local.get(["screenshotService", "studyConfig"]);
-  const service = screenshotService || {
+  let service = screenshotService || {
     address: studyConfig?.visionApiUrl, model: studyConfig?.visionModel, protocol: studyConfig?.visionProtocol,
     key: studyConfig?.visionApiKey, keyEndpoint: studyConfig?.visionApiKeyEndpoint
   };
+  if (!screenshotService && studyConfig?.sendImage && !service.address?.trim() && !service.key?.trim()) {
+    const textAddress = studyConfig.aiApiUrl?.trim() || "https://api.deepseek.com/v1/chat/completions";
+    const inherited = CxVision.studyService(studyConfig, textAddress);
+    service = { address: inherited.url, model: inherited.model, protocol: inherited.protocol, key: inherited.key };
+  }
   ui.address.value = service.address || "";
   ui.model.value = service.model || "";
   if (service.protocol) ui.protocol.value = service.protocol;

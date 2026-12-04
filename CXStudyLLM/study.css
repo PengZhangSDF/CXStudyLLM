@@ -17,5 +17,8 @@
     .cx-run-questions .el-button + .el-button { margin-left: 0; }
 .cx-log-tools { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; }
 .cx-config-tooltip { max-width: min(220px, 36vw); overflow-wrap: anywhere; }
+.cx-vision-model-field { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; width: 100%; }
+.cx-vision-model-field .el-select { flex: 1 1 150px; }
+.cx-vision-model-field .el-button + .el-button { margin-left: 0; }
 .cx-log-tools select { flex: 1; min-width: 0; border: 1px solid var(--el-border-color); border-radius: 4px;
   padding: 5px 7px; color: var(--el-text-color-primary); background: var(--el-bg-color); font: inherit; }

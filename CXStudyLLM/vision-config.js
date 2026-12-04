@@ -44,5 +44,41 @@
     return String(address || "").trim() ? key || "" : "";
   }
 
-  globalThis.CxVision = { defaultBase, defaultModel, resolveEndpoint, responseText, sameService, savedKey };
+  function studyService(config, textAddress) {
+    const imageAddress = String(config.visionApiUrl || "").trim();
+    const imageKey = String(config.visionApiKey || "").trim();
+    const inherit = config.sendImage && !imageAddress && !imageKey;
+    const address = inherit ? textAddress.replace(/\/(?:chat\/completions|models)\/?(?=\?|$)/i, "") : imageAddress;
+    const endpoint = resolveEndpoint(address, config.visionProtocol);
+    const key = imageKey || (sameService(endpoint.url, textAddress) ? String(config.thtoken || "").trim() : "");
+    return { ...endpoint, key, model: String(config.visionModel || "").trim() || defaultModel };
+  }
+
+  function modelsEndpoint(endpoint) {
+    const url = new URL(endpoint);
+    url.pathname = url.pathname.replace(/\/(?:chat\/completions|responses)$/i, "/models");
+    return url.href;
+  }
+
+  function testImage() {
+    const alphabet = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ";
+    const code = Array.from(crypto.getRandomValues(new Uint8Array(8)), (byte) => alphabet[byte % alphabet.length]).join("");
+    const canvas = document.createElement("canvas");
+    canvas.width = 640;
+    canvas.height = 200;
+    const context = canvas.getContext("2d");
+    context.fillStyle = "white";
+    context.fillRect(0, 0, 640, 200);
+    context.fillStyle = "black";
+    context.font = "bold 82px monospace";
+    context.textAlign = "center";
+    context.textBaseline = "middle";
+    context.fillText(code, 320, 100);
+    return { code, url: canvas.toDataURL("image/png") };
+  }
+
+  const testPrompt = "Read the 8-character code in the attached image. Return the code only.";
+  const matchesTestImage = (answer, sample) => String(answer).trim().replace(/^[`"']+|[`"']+$/g, "").trim().toUpperCase() === sample.code;
+  globalThis.CxVision = { defaultBase, defaultModel, resolveEndpoint, responseText, sameService, savedKey,
+    studyService, modelsEndpoint, testImage, testPrompt, matchesTestImage };
 })();
