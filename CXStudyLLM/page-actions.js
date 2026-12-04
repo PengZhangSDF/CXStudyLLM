@@ -51,7 +51,7 @@
       target?.ready(function () { this.setContent(container.innerHTML); });
       return !!target;
     },
-    startVideo({ rate = 16, volume = 0 }) {
+    startVideo({ rate = 1, volume = 0 }) {
       const player = video();
       if (!player) return false;
       const level = Math.min(1, Math.max(0, Number(volume) || 0));

@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "学习通AI学习助手",
-  "version": "2.1.4",
+  "version": "2.1.5",
   "author": "https://space.bilibili.com/1162292900",
   "description": "学习通任务面板、图片与文本答题、网页截图和图片自检。",
   "minimum_chrome_version": "140",
