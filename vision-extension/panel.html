@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>学习通截图解答实验</title>
+  <link rel="stylesheet" href="panel.css">
+  <script type="module" src="panel.js"></script>
+</head>
+<body>
+  <main>
+    <header>
+      <h1>截图解答</h1>
+      <p id="service" class="muted"></p>
+    </header>
+    <div class="workspace">
+      <section class="card" aria-labelledby="capture-title">
+        <h2 id="capture-title">截图</h2>
+        <div class="actions">
+          <button id="capture" class="primary">截取整个网页</button>
+          <button id="browse">选择图片</button>
+          <button id="clear" disabled>移除</button>
+          <input id="file" type="file" accept="image/png,image/jpeg,image/webp" hidden>
+        </div>
+        <p id="image-info" class="muted">也可以在此页面按 Ctrl+V 粘贴截图。</p>
+        <div id="preview" class="preview" tabindex="0" aria-label="截图预览" hidden>
+          <img id="image" alt="待发送的截图">
+        </div>
+        <p id="capture-status" role="status"></p>
+      </section>
+      <div>
+        <section class="card" aria-labelledby="answer-title">
+          <h2 id="answer-title">解答</h2>
+          <form id="settings">
+            <label for="address">图片 API 地址</label>
+            <input class="service-input" type="text" inputmode="url" id="address" spellcheck="false">
+            <label for="model">图片模型名称</label>
+            <input class="service-input" type="text" id="model" spellcheck="false">
+            <label for="key">API Key</label>
+            <div class="actions">
+              <input type="password" id="key" autocomplete="off" spellcheck="false">
+              <button id="save-key" type="submit">保存</button>
+            </div>
+          </form>
+          <label for="protocol">请求接口</label>
+          <select id="protocol">
+            <option value="chat">Chat Completions</option>
+            <option value="responses">Responses</option>
+          </select>
+          <label for="question">问题</label>
+          <textarea id="question" rows="4" maxlength="4000">请根据截图解答题目，用中文说明答案和关键步骤。看不清的内容请指出。</textarea>
+          <div class="actions">
+            <button id="send" class="primary" disabled>发送截图</button>
+            <button id="test">图片自检</button>
+          </div>
+          <p id="request-status" role="status"></p>
+          <pre id="answer" tabindex="0" hidden></pre>
+        </section>
+      </div>
+    </div>
+  </main>
+</body>
+</html>
