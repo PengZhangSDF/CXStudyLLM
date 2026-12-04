@@ -2340,6 +2340,38 @@
     if (!host.isConnected) document.body.append(host);
     return host;
   }
+  function isEditableQuestion(root) {
+    if (!root?.isConnected || root.closest('[hidden], [inert], [aria-hidden="true"], [aria-disabled="true"]') ||
+        !root.getClientRects().length) return false;
+    const css = root.ownerDocument.defaultView.getComputedStyle(root);
+    if (css.visibility === "hidden" || css.visibility === "collapse") return false;
+    if (root.querySelector('input[type="radio"]:enabled, input[type="checkbox"]:enabled, textarea:enabled:not([readonly]), [contenteditable="true"]')) {
+      return true;
+    }
+    return !!root.querySelector('.num_option:not([disabled]):not([aria-disabled="true"]), .num_option_dx:not([disabled]):not([aria-disabled="true"])') &&
+      !!answerInputOf(root, root.ownerDocument)?.matches(":enabled");
+  }
+  function chapterQuizPages(cardsFrame) {
+    const pages = [];
+    let pending = false;
+    const visit = (frame, parents) => {
+      if (!frame.isConnected || !frame.getClientRects().length) return;
+      const visibility = frame.ownerDocument.defaultView.getComputedStyle(frame).visibility;
+      if (visibility === "hidden" || visibility === "collapse") return;
+      const page = frame.contentDocument;
+      if (!page || page.URL === "about:blank" || page.readyState === "loading") {
+        pending = true;
+        return;
+      }
+      const current = () => parents() && frame.isConnected && frame.contentDocument === page;
+      const roots = [...page.querySelectorAll(".TiMu")].filter((root) =>
+        root.querySelector(".clearfix .fontLabel") && root.querySelector('input[name^="answertype"]'));
+      if (roots.length) pages.push({ page, roots, current });
+      for (const child of page.querySelectorAll("iframe")) visit(child, current);
+    };
+    if (cardsFrame) visit(cardsFrame, () => true);
+    return { pages, pending };
+  }
   const Ask = _export_sfc(_sfc_main, [["render", function(_ctx, _cache, $props, $setup, $data, $options) {
     const _component_el_button = vue.resolveComponent("el-button"), _component_el_switch = vue.resolveComponent("el-switch"), _component_el_input = vue.resolveComponent("el-input"), _component_el_input_number = vue.resolveComponent("el-input-number"), _component_el_option = vue.resolveComponent("el-option"), _component_el_select = vue.resolveComponent("el-select"), _component_el_checkbox = vue.resolveComponent("el-checkbox"), _component_el_checkbox_group = vue.resolveComponent("el-checkbox-group"), _component_el_tooltip = vue.resolveComponent("el-tooltip"), _component_el_form_item = vue.resolveComponent("el-form-item"), _component_el_tab_pane = vue.resolveComponent("el-tab-pane"), _component_el_tabs = vue.resolveComponent("el-tabs"), _component_el_form = vue.resolveComponent("el-form"), _component_el_dialog = vue.resolveComponent("el-dialog"), _component_el_text = vue.resolveComponent("el-text"), _component_el_skeleton = vue.resolveComponent("el-skeleton"), _component_el_card = vue.resolveComponent("el-card"), _component_el_divider = vue.resolveComponent("el-divider"), _component_el_col = vue.resolveComponent("el-col"), _component_el_row = vue.resolveComponent("el-row"), _component_el_scrollbar = vue.resolveComponent("el-scrollbar"), _component_el_tag = vue.resolveComponent("el-tag"), _component_el_alert = vue.resolveComponent("el-alert");
     return vue.openBlock(), vue.createElementBlock(vue.Fragment, null, [vue.createVNode(_component_el_button, { type: "danger", id: "csbutton", style: _ctx.preferences.panelSide === "left" ? { left: "20px", right: "auto" } : {}, "aria-label": "显示或隐藏运行框", title: "显示或隐藏运行框", icon: _ctx.Setting, circle: "", onClick: _cache[0] || (_cache[0] = ($event) => { const s = askStoreRef; if (s) s.dialogVisible = !s.dialogVisible; else _ctx.dialogV = !_ctx.dialogV; }) }, null, 12, ["icon"]), vue.createVNode(_component_el_dialog, { modelValue: _ctx.dialogV, "onUpdate:modelValue": _cache[4] || (_cache[4] = ($event) => _ctx.dialogV = $event), title: "学习通AI学习助手", width: "30%", modal: false, center: "", draggable: "" }, { footer: vue.withCtx(() => [vue.createElementVNode("span", _hoisted_1, [vue.createVNode(_component_el_button, { onClick: _cache[2] || (_cache[2] = ($event) => _ctx.dialogV = false) }, { default: vue.withCtx(() => [vue.createTextVNode("取消")]), _: 1 }), vue.createVNode(_component_el_button, { type: "primary", onClick: _cache[3] || (_cache[3] = ($event) => _ctx.submitForm(_ctx.ruleFormRef)) }, { default: vue.withCtx(() => [vue.createTextVNode("保存")]), _: 1 })])]), default: vue.withCtx(() => [vue.createVNode(_component_el_form, { ref: "ruleFormRef", rules: _ctx.rules, model: _ctx.forminput, class: "demo-ruleForm" }, { default: vue.withCtx(() => [vue.createVNode(_component_el_tabs, { class: "demo-tabs", modelValue: _ctx.activeName, "onUpdate:modelValue": _cache[1] || (_cache[1] = ($event) => _ctx.activeName = $event) }, { default: vue.withCtx(() => [(vue.openBlock(true), vue.createElementBlock(vue.Fragment, null, vue.renderList(_ctx.userConfig, (item) => (vue.openBlock(), vue.createBlock(_component_el_tab_pane, { key: item.name, label: item.label, name: item.name }, { default: vue.withCtx(() => [(vue.openBlock(true), vue.createElementBlock(vue.Fragment, null, vue.renderList(item.config, (item1) => (vue.openBlock(), vue.createBlock(_component_el_form_item, { label: item1.label, prop: item1.name }, { default: vue.withCtx(() => [vue.createVNode(_component_el_tooltip, { class: "box-item", effect: "dark", content: item1.desc || "", placement: "top" }, { default: vue.withCtx(() => ["aiModel" === item1.name ? (vue.openBlock(), vue.createElementBlock("div", { key: 9, style: { display: "flex", gap: "8px", flexWrap: "wrap", width: "100%" } }, [vue.createVNode(_component_el_select, { modelValue: _ctx.forminput[item1.name], "onUpdate:modelValue": ($event) => _ctx.forminput[item1.name] = $event, filterable: "", "allow-create": "", "default-first-option": "", clearable: "", placeholder: "选择或直接输入模型名称", loading: _ctx.modelState.loading, style: { flex: "1 1 220px" } }, { default: vue.withCtx(() => [(vue.openBlock(true), vue.createElementBlock(vue.Fragment, null, vue.renderList(_ctx.modelOptions, (item2) => (vue.openBlock(), vue.createBlock(_component_el_option, { key: item2, label: item2, value: item2 }, null, 8, ["label", "value"]))), 128))]), _: 2 }, 1032, ["modelValue", "loading"]), vue.createVNode(_component_el_button, { size: "small", loading: _ctx.modelState.loading, onClick: () => _ctx.loadModels() }, { default: vue.withCtx(() => [vue.createTextVNode("获取模型")]), _: 1 }), vue.createVNode(_component_el_button, { size: "small", loading: _ctx.modelState.testing, onClick: () => _ctx.testModel() }, { default: vue.withCtx(() => [vue.createTextVNode("测试连接")]), _: 1 })]) ) : "switch" === item1.type ? (vue.openBlock(), vue.createBlock(_component_el_switch, { key: 0, modelValue: _ctx.forminput[item1.name], "onUpdate:modelValue": ($event) => _ctx.forminput[item1.name] = $event }, null, 8, ["modelValue", "onUpdate:modelValue"])) : "input" === item1.type ? (vue.openBlock(), vue.createBlock(_component_el_input, { key: 1, type: item1.inputType || "text", autocomplete: item1.inputType ? "off" : undefined, modelValue: _ctx.forminput[item1.name], "onUpdate:modelValue": ($event) => _ctx.forminput[item1.name] = $event }, null, 8, ["modelValue", "onUpdate:modelValue"])) : "number" === item1.type ? (vue.openBlock(), vue.createBlock(_component_el_input_number, { key: 2, modelValue: _ctx.forminput[item1.name], "onUpdate:modelValue": ($event) => _ctx.forminput[item1.name] = $event }, null, 8, ["modelValue", "onUpdate:modelValue"])) : "select" === item1.type ? (vue.openBlock(), vue.createBlock(_component_el_select, { key: 3, modelValue: _ctx.forminput[item1.name], "onUpdate:modelValue": ($event) => _ctx.forminput[item1.name] = $event, placeholder: "请选择" }, { default: vue.withCtx(() => [(vue.openBlock(true), vue.createElementBlock(vue.Fragment, null, vue.renderList(item1.options, (item2) => (vue.openBlock(), vue.createBlock(_component_el_option, { key: item2.value, label: item2.label, value: item2.value }, null, 8, ["label", "value"]))), 128))]), _: 2 }, 1032, ["modelValue", "onUpdate:modelValue"])) : "checkbox" === item1.type ? (vue.openBlock(), vue.createBlock(_component_el_checkbox_group, { key: 4, modelValue: _ctx.forminput[item1.name], "onUpdate:modelValue": ($event) => _ctx.forminput[item1.name] = $event }, { default: vue.withCtx(() => [(vue.openBlock(true), vue.createElementBlock(vue.Fragment, null, vue.renderList(item1.options, (item2) => (vue.openBlock(), vue.createBlock(_component_el_checkbox, { key: item2.value, label: item2.value, name: item2.value }, { default: vue.withCtx(() => [vue.createTextVNode(vue.toDisplayString(item2.label), 1)]), _: 2 }, 1032, ["label", "name"]))), 128))]), _: 2 }, 1032, ["modelValue", "onUpdate:modelValue"])) : vue.createCommentVNode("", true)]), _: 2 }, 1032, ["content"])]), _: 2 }, 1032, ["label", "prop"]))), 256))]), _: 2 }, 1032, ["label", "name"]))), 128))]), _: 1 }, 8, ["modelValue"])]), _: 1 }, 8, ["rules", "model"])]), _: 1 }, 8, ["modelValue"]), (vue.openBlock(), vue.createBlock(vue.Teleport, { to: "body" }, [vue.createVNode(_component_el_button, { id: "zeokdjg", "aria-label": "显示或隐藏运行框", type: "success", plain: "", round: "", icon: _ctx.Aim, onClick: _cache[5] || (_cache[5] = ($event) => _ctx.dialogVisible = !_ctx.dialogVisible) }, { default: vue.withCtx(() => [vue.createTextVNode(vue.toDisplayString("执行任务中" == _ctx.task.name ? "等待任务加载" : "正在完成:" + _ctx.task.name), 1)]), _: 1 }, 8, ["icon"]), vue.createVNode(_component_el_dialog, { modelValue: _ctx.dialogVisible, "onUpdate:modelValue": _cache[8] || (_cache[8] = ($event) => _ctx.dialogVisible = $event), width: _ctx.preferences.panelWidth + "px", title: "学习通AI学习助手", modal: false, "append-to-body": false, "lock-scroll": false, class: "cx-task-dialog", center: "", draggable: "" }, { default: vue.withCtx(() => [vue.createVNode(_component_el_button, { style: { "margin-bottom": "20px" }, type: "primary", onClick: _cache[6] || (_cache[6] = ($event) => _ctx.dialogV = !_ctx.dialogV), plain: "" }, { default: vue.withCtx(() => [vue.createTextVNode("打开配置")]), _: 1 }), vue.createVNode(_component_el_text, { class: "mx-1", size: "large", type: "danger" }, { default: vue.withCtx(() => [vue.createTextVNode("")]), _: 1 }), vue.createVNode(_component_el_tabs, { modelValue: _ctx.askActiveName, "onUpdate:modelValue": _cache[7] || (_cache[7] = ($event) => _ctx.askActiveName = $event), class: "demo-tabs" }, { default: vue.withCtx(() => [vue.createVNode(_component_el_tab_pane, { label: "运行框", name: "first" }, { default: vue.withCtx(() => [vue.createVNode(RunBox, { store: _ctx.askstore, button: _component_el_button, preferences: _ctx.preferences }, null, 8, ["store", "preferences"])]), _: 1 }), vue.createVNode(_component_el_tab_pane, { label: "运行日志", name: "second" }, { default: vue.withCtx(() => [vue.createVNode(LogTools, { level: _ctx.logLevel, onChange: (value) => _ctx.logLevel = value, onExport: _ctx.exportLogs }, null, 8, ["level"]), vue.createVNode(_component_el_scrollbar, { height: "320px" }, { default: vue.withCtx(() => [vue.createVNode(_component_el_row, null, { default: vue.withCtx(() => [vue.createVNode(_component_el_col, { span: 24 }, { default: vue.withCtx(() => [(vue.openBlock(true), vue.createElementBlock(vue.Fragment, null, vue.renderList(_ctx.visibleLogs, (item, index) => (vue.openBlock(), vue.createElementBlock("p", { key: index, class: "cx_log" }, [vue.createVNode(_component_el_text, { size: "small", type: "info", class: "mx-1" }, { default: vue.withCtx(() => [vue.createTextVNode(vue.toDisplayString(item.time), 1)]), _: 2 }, 1024), vue.createVNode(_component_el_text, { class: "mx-1", type: "info" == item.type ? "" : item.type }, { default: vue.withCtx(() => [vue.createTextVNode(vue.toDisplayString(" " + item.msg), 1)]), _: 2 }, 1032, ["type"])]))), 128))]), _: 1 })]), _: 1 })]), _: 1 })]), _: 1 }), vue.createVNode(_component_el_tab_pane, { label: "声明", name: "msg" }, { default: vue.withCtx(() => [vue.createVNode(_component_el_card, { shadow: "hover" }, { default: vue.withCtx(() => [vue.createElementVNode("div", { innerHTML: _ctx.msg }, null, 8, _hoisted_13)]), _: 1 })]), _: 1 })]), _: 1 }, 8, ["modelValue"]), vue.createElementVNode("p", null, [_ctx.task.status ? (vue.openBlock(), vue.createBlock(_component_el_tag, { key: 0 }, { default: vue.withCtx(() => [vue.createTextVNode(vue.toDisplayString(_ctx.task.status), 1)]), _: 1 })) : vue.createCommentVNode("", true)])]), _: 1 }, 8, ["modelValue", "width"])]))], 64);
@@ -2370,10 +2402,7 @@
       }
     }
     async redoQuestions(iframeWindow, kind, label, roots, isCurrent = () => true) {
-      const canEdit = (root) => root?.isConnected && (
-        root.querySelector('input[type="radio"]:enabled, input[type="checkbox"]:enabled, textarea:enabled:not([readonly]), [contenteditable="true"]') ||
-        (root.querySelector(".num_option, .num_option_dx") && answerInputOf(root, root.ownerDocument)?.matches(":enabled"))
-      );
+      const canEdit = isEditableQuestion;
       const questions = [...roots].filter(canEdit);
       if (!questions.length) {
         this.askStore.log("当前页面没有可重新答题的题目。", "info");
@@ -2427,21 +2456,16 @@
     }
     async redoChapter() {
       if (this.askStore.answering) return;
-      const cards = document.querySelector("#iframe")?.contentDocument;
-      const quizJobs = [...(cards?.querySelectorAll(".ans-job-icon") ?? [])]
-        .map((icon) => icon.parentElement)
-        .filter((job) => job && !job.classList.contains("ans-job-finished"));
-      for (const job of quizJobs) {
-        const module = job.querySelector('iframe[src*="/ananas/modules/work/index.html"]');
-        const frame = module?.contentDocument?.querySelector("iframe");
-        const quizPage = frame?.contentDocument;
-        const roots = quizPage?.querySelectorAll(".TiMu");
-        if (!roots?.length) continue;
-        const isCurrent = () => job.isConnected && !job.classList.contains("ans-job-finished") && frame.contentDocument === quizPage;
-        await this.redoQuestions(frame.contentWindow, "1", "章节测验", roots, isCurrent);
-        return;
+      const { pages, pending } = chapterQuizPages(document.querySelector("#iframe"));
+      const editable = pages.find(({ roots }) => roots.some(isEditableQuestion));
+      if (editable) {
+        await this.redoQuestions(editable.page.defaultView, "1", "章节测验", editable.roots, editable.current);
+      } else if (pages.length) {
+        this.askStore.log("已找到章节测验，但当前题目不可编辑。如页面提供「重新作答」，请先进入作答页。", "info");
+      } else {
+        this.askStore.log(pending ? "测验框架尚未加载或当前无法访问，请打开作答页后重试。"
+          : "当前章节未找到已打开的测验，请先进入测验作答页。", "info");
       }
-      this.askStore.log("当前章节没有可重新答题的测验。", "info");
     }
     updateMedia(current, duration, state) {
       Object.assign(this.askStore.task.media, { current, duration, state });
@@ -3388,9 +3412,9 @@
       cxModel.askStore.log("脚本初始化成功！", "success");
       // 构建标识：用于从 F12 控制台直接确认“当前实际运行的到底是哪一版脚本”，
       // 便于确认当前页面加载的扩展版本。
-      const BUILD_TAG = "2.1.3-openai-default";
+      const BUILD_TAG = "2.1.4-chapter-redo";
       try {
-        console.log("[构建] 学习通AI助手 已加载 | version=2.1.3 build=" + BUILD_TAG + " | 特征: 全帧递归找确认弹层 / 确定性直写答案模型#answer<qid> / 补写链路已修(改读allAnswer并拍平) / 及格线弹窗点取消(不重做) / 自动答题开关已接入(死开关修复) / 关闭自动提交或答案异常→调noSubmit暂存 / 暂存有三态回执(true/false/unknown,不再谎报) / 最大输出tokens可配(默认4096) / finish_reason截断重试 / 思考模式+强度可选 / 判断题精确匹配 / timeout=90s(超时额外重试1次) / 空答案自动重试 / 元数据加@connect*(任意API域名可用) / 模型列表自动获取+手动选择/输入+连接测试 / 选项字母按实际选项数动态生成(5选项不再选不到E) / 考试页无答案不自动跳题 / 作业与考试页也做字体解码 / 提示词按题型拆分(选择只出字母/判断只出两字/填空#分隔)+强制给出答案不留空 / 填空答案自动去首尾空格 / 安全加固(不向页面暴露store/接口返回纯文本防XSS/API地址限https或本地http/关闭自动拉取模型)");
+        console.log("[构建] 学习通AI助手 已加载 | version=2.1.4 build=" + BUILD_TAG + " | 特征: 全帧递归找确认弹层 / 确定性直写答案模型#answer<qid> / 补写链路已修(改读allAnswer并拍平) / 及格线弹窗点取消(不重做) / 自动答题开关已接入(死开关修复) / 关闭自动提交或答案异常→调noSubmit暂存 / 暂存有三态回执(true/false/unknown,不再谎报) / 最大输出tokens可配(默认4096) / finish_reason截断重试 / 思考模式+强度可选 / 判断题精确匹配 / timeout=90s(超时额外重试1次) / 空答案自动重试 / 元数据加@connect*(任意API域名可用) / 模型列表自动获取+手动选择/输入+连接测试 / 选项字母按实际选项数动态生成(5选项不再选不到E) / 考试页无答案不自动跳题 / 作业与考试页也做字体解码 / 提示词按题型拆分(选择只出字母/判断只出两字/填空#分隔)+强制给出答案不留空 / 填空答案自动去首尾空格 / 安全加固(不向页面暴露store/接口返回纯文本防XSS/API地址限https或本地http/关闭自动拉取模型)");
       } catch (e) {}
       // ===== 章节任务调度（支持“手动切章抢占”）=====
       // runningTask  是否有章节任务正在执行
