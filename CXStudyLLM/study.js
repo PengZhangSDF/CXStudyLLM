@@ -19,7 +19,7 @@
     panelSide: "right", panelWidth: 400, panelStart: "open", panelTab: "first",
     showRequestDetails: false, showTokenUsage: false, logLevel: "all",
     videoRate: 1, mediaVolume: 0, autoAudio: false, autoDocument: false,
-    taskNotifications: false
+    taskNotifications: false, autoVideoQuiz: false
   };
   const rememberedPanel = await runtime.panelState;
   const getConfig = () => {
@@ -45,6 +45,7 @@
     choice("videoRate", "视频播放速度", [1, 1.25, 1.5, 2, 4, 8, 16].map((rate) => [rate, rate + "×"]), "保存后应用于正在播放的视频和后续视频。"),
     choice("mediaVolume", "音视频音量", [[0, "静音"], [0.25, "25%"], [0.5, "50%"], [0.75, "75%"], [1, "100%"]], "应用于自动播放的音频和视频。"),
     { name: "autoAudio", label: "自动音频", type: "switch", desc: "独立控制音频任务的自动播放。" },
+    { name: "autoVideoQuiz", label: "视频内 AI 答题", type: "switch", desc: "自动播放视频时，用当前文本或图片模型作答弹题。开启自动提交后会点击弹题的提交按钮。" },
     { name: "autoDocument", label: "自动文档", type: "switch", desc: "独立控制文档任务的自动滚动。" },
     { name: "interval", label: "章节间隔(秒)", type: "number", desc: "当前章节完成后等待的秒数。" }
   );
@@ -286,6 +287,7 @@
     }, null, 8, ["modelValue", "ids", "state", "onLoad", "onTest"])) : "aiModel" === item1.name ? (vue.openBlock(), vue.createElementBlock("div", { key: 9, style: { display: "flex", gap: "8px", flexWrap: "wrap", width: "100%" } }, [vue.createVNode(_component_el_select, { modelValue: _ctx.forminput[item1.name], "onUpdate:modelValue": ($event) => _ctx.forminput[item1.name] = $event, filterable: "", "allow-create": "", "default-first-option": "", clearable: "", placeholder: "选择或直接输入模型名称", loading: _ctx.modelState.loading, style: { flex: "1 1 220px" } }, { default: vue.withCtx(() => [(vue.openBlock(true), vue.createElementBlock(vue.Fragment, null, vue.renderList(_ctx.modelOptions, (item2) => (vue.openBlock(), vue.createBlock(_component_el_option, { key: item2, label: item2, value: item2 }, null, 8, ["label", "value"]))), 128))]), _: 2 }, 1032, ["modelValue", "loading"]), vue.createVNode(_component_el_button, { size: "small", loading: _ctx.modelState.loading, onClick: () => _ctx.loadModels() }, { default: vue.withCtx(() => [vue.createTextVNode("获取模型")]), _: 1 }), vue.createVNode(_component_el_button, { size: "small", loading: _ctx.modelState.testing, onClick: () => _ctx.testModel() }, { default: vue.withCtx(() => [vue.createTextVNode("测试连接")]), _: 1 })]) ) : "switch" === item1.type ? (vue.openBlock(), vue.createBlock(_component_el_switch, { key: 0, modelValue: _ctx.forminput[item1.name], "onUpdate:modelValue": ($event) => _ctx.forminput[item1.name] = $event }, null, 8, ["modelValue", "onUpdate:modelValue"])) : "input" === item1.type ? (vue.openBlock(), vue.createBlock(_component_el_input, { key: 1, type: item1.inputType || "text", autocomplete: item1.inputType ? "off" : undefined, modelValue: _ctx.forminput[item1.name], "onUpdate:modelValue": ($event) => _ctx.forminput[item1.name] = $event }, null, 8, ["modelValue", "onUpdate:modelValue"])) : "number" === item1.type ? (vue.openBlock(), vue.createBlock(_component_el_input_number, { key: 2, modelValue: _ctx.forminput[item1.name], "onUpdate:modelValue": ($event) => _ctx.forminput[item1.name] = $event }, null, 8, ["modelValue", "onUpdate:modelValue"])) : "select" === item1.type ? (vue.openBlock(), vue.createBlock(_component_el_select, { key: 3, modelValue: _ctx.forminput[item1.name], "onUpdate:modelValue": ($event) => _ctx.forminput[item1.name] = $event, placeholder: "请选择" }, { default: vue.withCtx(() => [(vue.openBlock(true), vue.createElementBlock(vue.Fragment, null, vue.renderList(item1.options, (item2) => (vue.openBlock(), vue.createBlock(_component_el_option, { key: item2.value, label: item2.label, value: item2.value }, null, 8, ["label", "value"]))), 128))]), _: 2 }, 1032, ["modelValue", "onUpdate:modelValue"])) : "checkbox" === item1.type ? (vue.openBlock(), vue.createBlock(_component_el_checkbox_group, { key: 4, modelValue: _ctx.forminput[item1.name], "onUpdate:modelValue": ($event) => _ctx.forminput[item1.name] = $event }, { default: vue.withCtx(() => [(vue.openBlock(true), vue.createElementBlock(vue.Fragment, null, vue.renderList(item1.options, (item2) => (vue.openBlock(), vue.createBlock(_component_el_checkbox, { key: item2.value, label: item2.value, name: item2.value }, { default: vue.withCtx(() => [vue.createTextVNode(vue.toDisplayString(item2.label), 1)]), _: 2 }, 1032, ["label", "name"]))), 128))]), _: 2 }, 1032, ["modelValue", "onUpdate:modelValue"])) : vue.createCommentVNode("", true)]), _: 2 }, 1032, ["content"])]), _: 2 }, 1032, ["label", "prop"]))), 256))]), _: 2 }, 1032, ["label", "name"]))), 128))]), _: 1 }, 8, ["modelValue"])]), _: 1 }, 8, ["rules", "model"])]), _: 1 }, 8, ["modelValue"])], 64);
   }], ["__scopeId", "data-v-6ed29f7f"]]);
   let defaultConfig = getConfig();
+  const videoQuizHeadingSelector = ".tkItem_title, .ans-videoquiz-title";
   const questionHeading = (root) => root.querySelector(".mark_name, .fontLabel");
 
   function expandQuestionFrames(root, restore) {
@@ -364,14 +366,38 @@
     }
   }
 
+  async function captureVideoQuiz(root) {
+    const item = root.querySelector(".tkItem");
+    const scroller = item?.closest(".tkScroll");
+    if (!scroller || scroller.scrollHeight <= scroller.clientHeight) return captureQuestion(item || root);
+
+    // The player clips long questions inside a scroll box. Show the full item for the capture.
+    const width = scroller.getBoundingClientRect().width;
+    const saved = [];
+    const scrollTop = scroller.scrollTop;
+    const properties = { position: "fixed", top: "0", right: "auto", bottom: "auto", left: "0",
+      width: width + "px", height: "auto", "box-sizing": "border-box", overflow: "visible",
+      "z-index": "2147483647", background: "#202020" };
+    for (const [name, value] of Object.entries(properties)) {
+      saved.push([name, scroller.style.getPropertyValue(name), scroller.style.getPropertyPriority(name)]);
+      scroller.style.setProperty(name, value, "important");
+    }
+    try {
+      return await captureQuestion(item);
+    } finally {
+      for (const [name, value, priority] of saved) scroller.style.setProperty(name, value, priority);
+      scroller.scrollTop = scrollTop;
+    }
+  }
+
   class ServerApi {
     constructor(window2 = _unsafeWindow) {
       this.windowz = window2 || _unsafeWindow;
     }
     // ===== AI 答案获取 =====
-    async getAnswer(questionData, questionRoot) { return this.getAIAnswer(questionData, questionRoot); }
+    async getAnswer(questionData, questionRoot, isCurrent) { return this.getAIAnswer(questionData, questionRoot, isCurrent); }
 
-    async getAIAnswer(questionData, questionRoot) {
+    async getAIAnswer(questionData, questionRoot, isCurrent) {
       defaultConfig = getConfig(); // 每次都重新读取最新配置（用户可能已更新 API Key）
       const imageMode = defaultConfig.sendImage === true;
       const textKey = defaultConfig.thtoken || "";
@@ -463,16 +489,16 @@
         return { form: "AI", answer: "", num: "", usenum: "" };
       }
       let image;
-      let questionIsCurrent;
+      let questionIsCurrent = isCurrent;
       if (imageMode) {
         try {
           requestInfo.phase = "正在定位题目并截图";
           if (!questionRoot?.isConnected) throw new Error("题目已离开当前页面。");
           const originalUrl = questionRoot.ownerDocument.URL;
           const originalHeading = questionHeading(questionRoot)?.innerHTML;
-          questionIsCurrent = () => questionRoot.isConnected && questionRoot.ownerDocument.URL === originalUrl
+          questionIsCurrent ||= () => questionRoot.isConnected && questionRoot.ownerDocument.URL === originalUrl
             && questionHeading(questionRoot)?.innerHTML === originalHeading;
-          image = await captureQuestion(questionRoot);
+          image = await (questionData.videoQuiz ? captureVideoQuiz(questionRoot) : captureQuestion(questionRoot));
           sysPrompt = sysPrompt.replace(NO_GIVEUP, "如果定位不到题目、截图缺失或看不清，只输出 UNREADABLE。");
           userPrompt = "请解答图片中的题目。选择题按选项的显示顺序对应 A、B、C……。"
             + "忽略选项的当前勾选状态，按要求的格式作答。";
@@ -481,6 +507,8 @@
           panelLog("[图片答题] 第" + qno + "题截图失败：" + error.message, "error");
           return { form: "AI", answer: "", num: "", usenum: "" };
         }
+      } else if (questionData.videoQuiz) {
+        sysPrompt = sysPrompt.replace(NO_GIVEUP, "如果题目信息不足或无法确定答案，只输出 UNREADABLE。");
       }
       panelLog("[AI发送] 第" + qno + "题(" + typeName + ") → " + model + " | 超时 " + (timeoutMs / 1000) + "s | 最大输出 " + maxTokens + " tokens | 接口 " + hostOf(apiUrl) + " | 内容: " + brief(userPrompt, 1000), "info");
 
@@ -500,18 +528,19 @@
       let timeoutRetried = 0;
       for (let attempt = 1; attempt <= MAX_RETRIES; attempt++) {
         try {
-          if (image && !questionIsCurrent()) return { form: "AI", answer: "", num: "", usenum: "" };
+          if (questionIsCurrent && !questionIsCurrent()) return { form: "AI", answer: "", num: "", usenum: "" };
           Object.assign(requestInfo, {
             phase: "等待 AI 回应", attempt, prompt: redact(userPrompt), response: "",
             screenshot: image?.url || "", elapsed: "", inputTokens: undefined, outputTokens: undefined
           });
           const result = await this._callAI(apiUrl, apiKey, model, sysPrompt, userPrompt, type, options,
-            { timeoutMs, thinkingMode, thinkingLevel, maxTokens, image, visionProtocol: visionEndpoint?.protocol });
+            { timeoutMs, thinkingMode, thinkingLevel, maxTokens, image, visionProtocol: visionEndpoint?.protocol,
+              strictChoices: questionData.videoQuiz });
           Object.assign(requestInfo, {
             phase: "已收到回应", response: redact(result.rawAnswer || result.body),
             elapsed: fmtSec(result.elapsedMs), inputTokens: result.num, outputTokens: result.usenum
           });
-          if (image && !questionIsCurrent()) return { form: "AI", answer: "", num: "", usenum: "" };
+          if (questionIsCurrent && !questionIsCurrent()) return { form: "AI", answer: "", num: "", usenum: "" };
           if (result.retry === true) {
             requestInfo.phase = redact(result.reason || "请求失败，等待重试");
             if (result.isTimeout) {
@@ -579,7 +608,7 @@
         const startedAt = Date.now();
         const elapsed = () => Date.now() - startedAt;
         // 超时可由调用方经 options.timeoutMs 指定（默认 90s），保证与上层「超时」判定用的是同一个值
-        const { image, visionProtocol } = settings;
+        const { image, visionProtocol, strictChoices } = settings;
         const responses = image && visionProtocol === "responses";
         const _timeoutMs = (options && options.timeoutMs) || 90000;
         const _thinkingMode = (options && options.thinkingMode) || "auto";
@@ -659,7 +688,7 @@
               // 去除推理模型（DeepSeek-R1 / 思考模式等）残留的思维链标签及其内容，
               // 否则思维链里的英文字母(A/B/C/D)会被误当作选项，导致答案错误或为空
               ans = ans.replace(/[\s\S]*?<\/think>/gi, "").replace(/<\/?(?:think|thinking|reasoning)>/gi, "").trim();
-              if (image && /^(?:UNREADABLE|无法辨认|无法识别|看不清)[。.]?$/i.test(ans)) ans = "";
+              if ((image || strictChoices) && /^(?:UNREADABLE|无法辨认|无法识别|无法确定|看不清)[。.]?$/i.test(ans)) ans = "";
               let emptyAnswer = !ans;
               const truncated = "length" === finishReason;
               console.log("[AI答题] 原始返回:", ans, "| finish_reason:", finishReason || "(空)");
@@ -675,7 +704,7 @@
               const _pool = "ABCDEFGHIJKLMNOPQRSTUVWXYZ".slice(0, Math.max(1, Math.min(26, (options && options.length) || 4)));
               const _poolLo = _pool.toLowerCase();
               let choiceIndices;
-              if (image && (type === 0 || type === 1)) {
+              if ((image || strictChoices) && (type === 0 || type === 1)) {
                 const letters = ans.toUpperCase();
                 const valid = options.length > 0 && new RegExp("^[" + _pool + "]" + (type === 1 ? "+" : "") + "$").test(letters);
                 choiceIndices = valid ? [...new Set(letters)].map((letter) => letter.charCodeAt(0) - 65) : [];
@@ -1976,10 +2005,10 @@
         html = html.replace(regex, String.fromCharCode(text[key]));
       }), fontElement.innerHTML = html, fontElement.classList.remove("font-cxsecret");
     });
-  }, getAnswers = (questionData, questionRoot, windowz = _unsafeWindow) => {
+  }, getAnswers = (questionData, questionRoot, windowz = _unsafeWindow, isCurrent) => {
     let server = new ServerApi(windowz);
     // AI 模式：调用大模型获取答案
-    return Promise.all([server.getAnswer(questionData, questionRoot)]);
+    return Promise.all([server.getAnswer(questionData, questionRoot, isCurrent)]);
   }, fillAnswer = (answer, questionData, html, iframeWindow) => {
     answer = answer.filter((item) => item.answer.length > 0), console.log(answer);
     for (let i = 0; i < answer.length; i++) {
@@ -2288,7 +2317,7 @@
   }, msg(msg) {
     this.task.status = msg;
   } } }), _sfc_main = vue.defineComponent({ setup() {
-    const askstore = useAskStore(), { dialogVisible, count, questionList, task } = pinia$1.storeToRefs(askstore), askActiveName = vue.ref(getConfig().panelTab === "remember" ? rememberedPanel.tab || "first" : getConfig().panelTab), askActiveNames = vue.ref(["1"]), msg = vue.ref("<h3>作者与开源参考</h3>\n<p><strong>本版本作者</strong> <a href=\"https://space.bilibili.com/1162292900\" target=\"_blank\" rel=\"noopener noreferrer\">B 站主页（UID 1162292900）</a></p>\n<p><strong>本程序参考以下开源项目</strong></p>\n<ul>\n  <li>学习通运行面板和任务流程基于 <a href=\"https://github.com/March-OwO/Xuexitong-LLM-Assistant\" target=\"_blank\" rel=\"noopener noreferrer\">Xuexitong-LLM-Assistant</a>（MIT）。</li>\n  <li>个性化设置与面板交互参考 <a href=\"https://github.com/ocsjs/ocsjs\" target=\"_blank\" rel=\"noopener noreferrer\">OCS</a>（MIT，参考版本 0c11e40）。</li>\n</ul>\n<p>原项目版权声明和 MIT 许可全文随本程序的 LICENSE 文件分发，第三方库许可随各库提供。</p>\n<h4>使用声明</h4>\n<p>本脚本仅用于学习交流，请24h内删除。</p>\n<p style='color:red;'>禁止用于各种非法用途，否则后果自负！</p>\n<p>答案由AI大语言模型生成，准确率不保证 100%，请自行判断、评估是否使用。</p>"), formstoreObj = useformStore(), { forminput, dialogV, activeName } = pinia$1.storeToRefs(formstoreObj), ruleFormRef = vue.ref(), rules = vue.reactive({ interval: [{ required: true, message: "间隔时间不能为空" }, { type: "number", message: "间隔时间必须为数字" }, { validator: (rule, value) => value >= 1 ? Promise.resolve() : Promise.reject("间隔时间必须大于等于1") }], answerInterval: [{ required: true, message: "答题间隔不能为空" }, { type: "number", message: "答题间隔必须为数字" }, { validator: (rule, value) => value >= 1 ? Promise.resolve() : Promise.reject("答题间隔必须大于等于1") }], maxTokens: [{ required: true, message: "最大输出tokens不能为空" }, { type: "number", message: "最大输出tokens必须为数字" }, { validator: (rule, value) => value >= 1 ? Promise.resolve() : Promise.reject("最大输出tokens必须大于等于1") }], thtoken: [{ validator: (rule, value) => !value || !/\s/.test(value) ? Promise.resolve() : Promise.reject("API Key 不能包含空白字符") }] });
+    const askstore = useAskStore(), { dialogVisible, count, questionList, task } = pinia$1.storeToRefs(askstore), askActiveName = vue.ref(getConfig().panelTab === "remember" ? rememberedPanel.tab || "first" : getConfig().panelTab), askActiveNames = vue.ref(["1"]), msg = vue.ref("<h3>作者与开源参考</h3>\n<p><strong>本版本作者</strong> <a href=\"https://space.bilibili.com/1162292900\" target=\"_blank\" rel=\"noopener noreferrer\">B 站主页（UID 1162292900）</a></p>\n<p><strong>本程序参考以下开源项目</strong></p>\n<ul>\n  <li>学习通运行面板和任务流程基于 <a href=\"https://github.com/March-OwO/Xuexitong-LLM-Assistant\" target=\"_blank\" rel=\"noopener noreferrer\">Xuexitong-LLM-Assistant</a>（MIT）。</li>\n  <li>个性化设置、面板交互与视频弹题识别参考 <a href=\"https://github.com/ocsjs/ocsjs\" target=\"_blank\" rel=\"noopener noreferrer\">OCS</a>（MIT，参考版本 0c11e40）。</li>\n</ul>\n<p>原项目版权声明和 MIT 许可全文随本程序的 LICENSE 文件分发，第三方库许可随各库提供。</p>\n<h4>使用声明</h4>\n<p>本脚本仅用于学习交流，请24h内删除。</p>\n<p style='color:red;'>禁止用于各种非法用途，否则后果自负！</p>\n<p>答案由AI大语言模型生成，准确率不保证 100%，请自行判断、评估是否使用。</p>"), formstoreObj = useformStore(), { forminput, dialogV, activeName } = pinia$1.storeToRefs(formstoreObj), ruleFormRef = vue.ref(), rules = vue.reactive({ interval: [{ required: true, message: "间隔时间不能为空" }, { type: "number", message: "间隔时间必须为数字" }, { validator: (rule, value) => value >= 1 ? Promise.resolve() : Promise.reject("间隔时间必须大于等于1") }], answerInterval: [{ required: true, message: "答题间隔不能为空" }, { type: "number", message: "答题间隔必须为数字" }, { validator: (rule, value) => value >= 1 ? Promise.resolve() : Promise.reject("答题间隔必须大于等于1") }], maxTokens: [{ required: true, message: "最大输出tokens不能为空" }, { type: "number", message: "最大输出tokens必须为数字" }, { validator: (rule, value) => value >= 1 ? Promise.resolve() : Promise.reject("最大输出tokens必须大于等于1") }], thtoken: [{ validator: (rule, value) => !value || !/\s/.test(value) ? Promise.resolve() : Promise.reject("API Key 不能包含空白字符") }] });
     // 模型列表仅在点击「获取模型」时拉取，原因同配置组件 _sfc_main$1。
     const readPreferences = () => {
       const config = getConfig();
@@ -2343,7 +2372,7 @@
       preferences.showTokenUsage && Number.isFinite(request.inputTokens) ? "输入 " + request.inputTokens + " / 输出 " + (request.outputTokens || 0) + " tokens" : ""
     ].filter(Boolean).join(" · ");
     const detail = (label, value) => h("div", [h("h4", label), h("pre", value)]);
-    return h("div", { class: "cx-run" }, [
+    return h("div", { class: "cx-run", "data-video-quiz": media?.state === "等待视频内答题" ? "true" : undefined }, [
       h("h3", [task.name, task.title].filter(Boolean).join(" · ") || "等待任务"),
       h("p", { class: "cx-run-step", role: "status" }, task.step || "等待页面加载任务"),
       progress ? h("p", "第 " + progress + " / " + count + " 题") : null,
@@ -2413,6 +2442,38 @@
     }
     return !!root.querySelector('.num_option:not([disabled]):not([aria-disabled="true"]), .num_option_dx:not([disabled]):not([aria-disabled="true"])') &&
       !!answerInputOf(root, root.ownerDocument)?.matches(":enabled");
+  }
+  // The OCS selectors locate the native Chaoxing video quiz and its submit button.
+  const videoQuizOptionSelector = ".ans-videoquiz-opt label";
+  const videoQuizVisible = (element) => element?.getClientRects().length &&
+    element.checkVisibility({ checkVisibilityCSS: true, checkOpacity: true });
+  function visibleVideoQuiz(doc) {
+    const root = [...doc.querySelectorAll(".ans-videoquiz")].find(videoQuizVisible);
+    if (!root) return null;
+    return { root, submit: root.querySelector("#videoquiz-submit"),
+      continueButton: root.querySelector("#videoquiz-continue") };
+  }
+  function readVideoQuiz({ root, submit }) {
+    if (!videoQuizVisible(submit)) return null;
+    const choices = [...root.querySelectorAll(videoQuizOptionSelector)].filter(videoQuizVisible);
+    const inputs = choices.map((label) => label.control || label.querySelector("input"));
+    const type = inputs[0]?.type;
+    if (choices.length < 2 || choices.length > 26 || !["radio", "checkbox"].includes(type) ||
+        new Set(inputs).size !== inputs.length || inputs.some((input) => !input || input.type !== type || input.matches(":disabled"))) return null;
+    const options = choices.map((label) => label.innerText.trim().replace(/^[A-Z][.．、:：)）]\s*/i, ""));
+    const heading = root.querySelector(videoQuizHeadingSelector);
+    let stem = heading?.innerText.trim();
+    if (!stem) {
+      const copy = root.cloneNode(true);
+      copy.querySelectorAll(videoQuizOptionSelector + ", #videoquiz-submit, button, input, style, script, [hidden]")
+        .forEach((node) => node.remove());
+      stem = copy.textContent.replace(/\s+/g, " ").trim();
+    }
+    const hasQuestionImages = [heading || root, ...choices].some((element) => element.querySelector("img, math, canvas, svg"));
+    if (!getConfig().sendImage && (!stem || options.some((option) => !option) || hasQuestionImages)) return null;
+    const question = { question: stem || "", options, type: type === "checkbox" ? "1" : "0", videoQuiz: true, dom: root };
+    const signature = JSON.stringify([type, stem, options, [...root.querySelectorAll("img")].map((image) => image.currentSrc || image.src)]);
+    return { question, choices, inputs, signature };
   }
   function chapterQuizPages(cardsFrame) {
     const pages = [];
@@ -2624,12 +2685,53 @@
       }
       const started = Date.now();
       let lastProgress = started;
+      const videoDoc = iframeWindow.document;
+      let lastQuiz;
+      let blockedByQuiz = false;
       this.askStore.log("视频任务开始：" + rate + "× 播放", "info");
       while (!aborted()) {
         rate = getConfig().videoRate;
         const state = pageAction(iframeWindow, "videoState", { rate });
         if (!state) break;
         const { current, duration, paused, ended, unfinished } = state;
+        const quiz = visibleVideoQuiz(videoDoc);
+        if (quiz) {
+          if (!paused) pageAction(iframeWindow, "pauseVideo");
+          this.updateMedia(current, duration, "等待视频内答题");
+          const config = getConfig();
+          if (lastQuiz?.root !== quiz.root) lastQuiz = { root: quiz.root };
+          if (videoQuizVisible(quiz.continueButton)) {
+            if (lastQuiz.submitted && config.autoVideoQuiz && config.autoSubmit &&
+                !lastQuiz.continued && !quiz.continueButton.matches(":disabled,[aria-disabled='true']")) {
+              lastQuiz.continued = true;
+              quiz.continueButton.click();
+              this.askStore.log("已点击弹题的继续按钮。", "info");
+            } else if (!lastQuiz.continued && !lastQuiz.waitingContinue) {
+              lastQuiz.waitingContinue = true;
+              this.askStore.log("请点击视频弹题中的继续按钮。", "info");
+            }
+          } else if (videoQuizVisible(quiz.submit)) {
+            const parsed = config.autoVideoQuiz ? readVideoQuiz(quiz) : null;
+            if (parsed && lastQuiz.signature !== parsed.signature) {
+              lastQuiz = { root: quiz.root, signature: parsed.signature };
+            }
+            if (!lastQuiz.attempted) {
+              lastQuiz.attempted = true;
+              if (parsed) lastQuiz.submitted = await this.answerVideoQuiz(iframeWindow, quiz, parsed, aborted);
+              else this.askStore.log(config.autoVideoQuiz
+                ? "暂时无法读取视频弹题。请手动作答，或在含图片的题目中启用「发送图片」。"
+                : "视频出现弹题，等待手动作答。", "info");
+            } else if (lastQuiz.submitted && !lastQuiz.waitingReview &&
+                [...quiz.root.querySelectorAll("#spanNot, #spanNotBack, #spanNotBackPoint")].some(videoQuizVisible)) {
+              lastQuiz.waitingReview = true;
+              this.askStore.log("播放器显示本次作答未通过，请查看弹题反馈。", "info");
+            }
+          }
+          blockedByQuiz = true;
+          await sleep(0.5);
+          continue;
+        }
+        lastQuiz = null;
         if (ended || !unfinished || (duration > 0 && current >= duration)) {
           this.updateMedia(current, duration, "播放完成");
           this.askStore.log("视频播放完成（任务点完成），实际等待 " + fmtSec(Date.now() - started)
@@ -2638,7 +2740,11 @@
         }
         this.updateMedia(current, duration, paused ? "已暂停" : "正在播放");
         this.askStore.task.media.rate = state.rate;
-        if (paused) playerButton?.click();
+        if (blockedByQuiz) {
+          blockedByQuiz = false;
+          if (paused) pageAction(iframeWindow, "startVideo", { rate, volume: getConfig().mediaVolume });
+          this.askStore.log("视频弹题已关闭，继续播放。", "info");
+        } else if (paused) playerButton?.click();
         if (Date.now() - lastProgress >= 60000) {
           lastProgress = Date.now();
           this.askStore.log("视频进度 " + fmtDur(current) + " / " + fmtDur(duration), "info");
@@ -2646,7 +2752,74 @@
         await sleep(1);
       }
       try { pageAction(iframeWindow, "pauseVideo"); } catch {}
-      this.askStore.log("视频任务已中止。", "info");
+      if (aborted()) this.askStore.log("视频任务已中止。", "info");
+    }
+    async answerVideoQuiz(iframeWindow, quiz, parsed, aborted) {
+      const { root, submit } = quiz;
+      const { choices, inputs, signature } = parsed;
+      const question = vue.reactive(parsed.question);
+      const selection = inputs.map((input) => input.checked);
+      this.askStore.count++;
+      this.askStore.insert(question);
+      this.askStore.task.work.inx = this.askStore.count - 1;
+      this.askStore.log("正在用 AI 作答视频内弹题。", "info");
+      window._aiQIdx = this.askStore.task.work.inx;
+      const active = () => {
+        if (aborted() || !getConfig().autoVideoQuiz || !root.isConnected) return false;
+        try {
+          const current = visibleVideoQuiz(root.ownerDocument);
+          return iframeWindow.document === root.ownerDocument && current?.root === root && current.submit === submit &&
+            videoQuizVisible(submit) && !videoQuizVisible(current.continueButton);
+        } catch {
+          return false;
+        }
+      };
+      question.allAnswer = await getAnswers(question, root, iframeWindow, () => active() && readVideoQuiz(quiz)?.signature === signature);
+      if (!active()) return;
+      const current = readVideoQuiz(quiz);
+      if (current?.signature !== signature || !inputs.every((input, index) =>
+        current.inputs[index] === input && input.checked === selection[index])) {
+        this.askStore.log("题目或选项已变化，等待确认。", "info");
+        return;
+      }
+      const indices = question.allAnswer.find((answer) => !answer.truncated && answer.choiceIndices?.length)?.choiceIndices;
+      const fail = (message) => {
+        question.status = "danger";
+        question.answer = "等待手动作答";
+        this.askStore.log(message, "error");
+      };
+      if (!indices?.length) {
+        fail("视频弹题未取得可用答案，请手动作答。");
+        return;
+      }
+      const wanted = new Set(indices);
+      for (const [index, input] of inputs.entries()) {
+        if (input.checked !== wanted.has(index) && (input.type === "checkbox" || wanted.has(index))) {
+          if (!active()) return;
+          choices[index].click();
+        }
+      }
+      if (!active()) return;
+      const filled = readVideoQuiz(quiz);
+      if (filled?.signature !== signature || !inputs.every((input, index) =>
+        filled.inputs[index] === input && input.checked === wanted.has(index))) {
+        fail("视频弹题选项未成功选中，请检查后手动提交。");
+        return;
+      }
+      question.status = "primary";
+      question.answer = indices.map((index) => String.fromCharCode(65 + index)).join("");
+      if (getConfig().autoSubmit) {
+        // Check the live button again after the site's option handlers have run.
+        if (submit.matches(":disabled,[aria-disabled='true']")) {
+          this.askStore.log("视频弹题的提交按钮不可用，请检查页面。", "info");
+          return;
+        }
+        submit.click();
+        this.askStore.log("已点击视频弹题的提交按钮，等待页面反馈。", "info");
+        return true;
+      } else {
+        this.askStore.log("已选择视频弹题答案，等待手动提交。", "info");
+      }
     }
     async work(iframeWindow, ctx) {
       // ctx.aborted() 为真表示用户已手动切章，本任务必须立刻让出，不能继续往已失效的 DOM 里填答案
@@ -3508,9 +3681,9 @@
       cxModel.askStore.log("脚本初始化成功！", "success");
       // 构建标识：用于从 F12 控制台直接确认“当前实际运行的到底是哪一版脚本”，
       // 便于确认当前页面加载的扩展版本。
-      const BUILD_TAG = "2.1.6-vision-settings";
+      const BUILD_TAG = "2.1.7-video-quiz";
       try {
-        console.log("[构建] 学习通AI助手 已加载 | version=2.1.6 build=" + BUILD_TAG + " | 特征: 全帧递归找确认弹层 / 确定性直写答案模型#answer<qid> / 补写链路已修(改读allAnswer并拍平) / 及格线弹窗点取消(不重做) / 自动答题开关已接入(死开关修复) / 关闭自动提交或答案异常→调noSubmit暂存 / 暂存有三态回执(true/false/unknown,不再谎报) / 最大输出tokens可配(默认4096) / finish_reason截断重试 / 思考模式+强度可选 / 判断题精确匹配 / timeout=90s(超时额外重试1次) / 空答案自动重试 / 元数据加@connect*(任意API域名可用) / 模型列表自动获取+手动选择/输入+连接测试 / 选项字母按实际选项数动态生成(5选项不再选不到E) / 考试页无答案不自动跳题 / 作业与考试页也做字体解码 / 提示词按题型拆分(选择只出字母/判断只出两字/填空#分隔)+强制给出答案不留空 / 填空答案自动去首尾空格 / 安全加固(不向页面暴露store/接口返回纯文本防XSS/API地址限https或本地http/关闭自动拉取模型)");
+        console.log("[构建] 学习通AI助手 已加载 | version=2.1.7 build=" + BUILD_TAG + " | 特征: 全帧递归找确认弹层 / 确定性直写答案模型#answer<qid> / 补写链路已修(改读allAnswer并拍平) / 及格线弹窗点取消(不重做) / 自动答题开关已接入(死开关修复) / 关闭自动提交或答案异常→调noSubmit暂存 / 暂存有三态回执(true/false/unknown,不再谎报) / 最大输出tokens可配(默认4096) / finish_reason截断重试 / 思考模式+强度可选 / 判断题精确匹配 / timeout=90s(超时额外重试1次) / 空答案自动重试 / 元数据加@connect*(任意API域名可用) / 模型列表自动获取+手动选择/输入+连接测试 / 选项字母按实际选项数动态生成(5选项不再选不到E) / 考试页无答案不自动跳题 / 作业与考试页也做字体解码 / 提示词按题型拆分(选择只出字母/判断只出两字/填空#分隔)+强制给出答案不留空 / 填空答案自动去首尾空格 / 安全加固(不向页面暴露store/接口返回纯文本防XSS/API地址限https或本地http/关闭自动拉取模型)");
       } catch (e) {}
       // ===== 章节任务调度（支持“手动切章抢占”）=====
       // runningTask  是否有章节任务正在执行
