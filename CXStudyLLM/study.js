@@ -19,8 +19,9 @@
     panelSide: "right", panelWidth: 400, panelStart: "open", panelTab: "first",
     showRequestDetails: false, showTokenUsage: false, logLevel: "all",
     videoRate: 1, mediaVolume: 0, autoAudio: false, autoDocument: false,
-    taskNotifications: false, autoVideoQuiz: false
+    taskNotifications: false, autoVideoQuiz: false, includeNonTaskQuizzes: true, loopChapterTests: false
   };
+  const chapterLoopInterval = 15;
   const rememberedPanel = await runtime.panelState;
   const getConfig = () => {
     return Object.assign({ sendImage: false, visionApiKey: "", visionApiUrl: "", visionModel: "", visionProtocol: "chat" }, defaultConfig$1, preferenceDefaults, {
@@ -45,9 +46,11 @@
     choice("videoRate", "视频播放速度", [1, 1.25, 1.5, 2, 4, 8, 16].map((rate) => [rate, rate + "×"]), "保存后应用于正在播放的视频和后续视频。"),
     choice("mediaVolume", "音视频音量", [[0, "静音"], [0.25, "25%"], [0.5, "50%"], [0.75, "75%"], [1, "100%"]], "应用于自动播放的音频和视频。"),
     { name: "autoAudio", label: "自动音频", type: "switch", desc: "独立控制音频任务的自动播放。" },
+    { name: "includeNonTaskQuizzes", label: "处理非任务点测验", type: "switch", desc: "将没有任务点的随堂检测和课程习题纳入答题和切章检查。自动答题与自动提交分别由对应开关控制。" },
     { name: "autoVideoQuiz", label: "视频内 AI 答题", type: "switch", desc: "自动播放视频时，用当前文本或图片模型作答弹题。开启自动提交后会点击弹题的提交按钮。" },
     { name: "autoDocument", label: "自动文档", type: "switch", desc: "独立控制文档任务的自动滚动。" },
-    { name: "interval", label: "章节间隔(秒)", type: "number", desc: "当前章节完成后等待的秒数。" }
+    { name: "loopChapterTests", label: "刷章节测试（循环模式）", type: "switch", desc: "启用章节自动切换，每次等待 15 秒，最后一节完成后返回第一节。" },
+    { name: "interval", label: "章节间隔(秒)", type: "number", desc: "当前章节完成后等待的秒数。循环模式下固定等待 15 秒。" }
   );
   userConfig.push({ name: "appearance", label: "界面配置", config: [
     choice("panelSide", "悬浮按钮位置", [["right", "右下角"], ["left", "左下角"]], "选择 AI 悬浮按钮所在的屏幕边缘。"),
@@ -2414,6 +2417,18 @@
       ]);
     }
   };
+  function firstChapterAfterLast(page, chapterId) {
+    const tabs = [...page.querySelectorAll("#prev_tab .prev_ul li, .prev_ul li")];
+    if (tabs.length && !tabs.at(-1).classList.contains("active")) return null;
+    const chapters = [...page.querySelectorAll(".posCatalog_select")].map((entry) => ({
+      entry,
+      control: entry.querySelector('[onclick^="getTeacherAjax"], .posCatalog_name')
+    })).filter(({ control }) => control);
+    if (!chapters.length) return null;
+    const last = chapters.at(-1).entry;
+    if (!last.classList.contains("posCatalog_active") && (!chapterId || last.id !== "cur" + chapterId)) return null;
+    return { control: chapters[0].control, single: chapters.length === 1 };
+  }
   const chapterPaths = new Set(["/mycourse/studentstudy", "/mooc-ans/mycourse/studentstudy", "/mooc2-ans/mycourse/studentstudy"]);
   function hasChapterParent(page) {
     for (let parent = page.parent; parent !== page; parent = parent.parent) {
@@ -2442,6 +2457,58 @@
     }
     return !!root.querySelector('.num_option:not([disabled]):not([aria-disabled="true"]), .num_option_dx:not([disabled]):not([aria-disabled="true"])') &&
       !!answerInputOf(root, root.ownerDocument)?.matches(":enabled");
+  }
+  const chapterWorkFramePath = /(?:\/ananas\/modules\/work\/(?:index|realwork)\.html|\/work\/(?:doHomeWorkNew|dowork|view|selectWorkQuestionYiPiYue))\/?$/;
+  const submittedWorkPath = /\/work\/(?:view|selectWorkQuestionYiPiYue)\/?$/;
+  const workTemplates = [
+    { kind: "1", selector: ".TiMu", heading: ".clearfix .fontLabel" },
+    { kind: "2", selector: ".questionLi", heading: ".mark_name" }
+  ];
+  const chapterWorkFrames = (page) => [...page.querySelectorAll("iframe[src]")].filter((frame) =>
+    frame.src && chapterWorkFramePath.test(new URL(frame.src).pathname));
+  const workTaskPointFinished = (frame) => !!frame.closest(".ans-job-finished");
+  const chapterTaskFrames = (page) => new Set([...page.querySelectorAll(".ans-job-icon")]
+    .map((icon) => icon.parentElement?.querySelector("iframe")).filter(Boolean));
+  function workQuestions(page) {
+    for (const template of workTemplates) {
+      const roots = [...page.querySelectorAll(template.selector)].filter((root) =>
+        root.querySelector(template.heading) && root.querySelector('input[name^="answertype"]'));
+      if (roots.length) return { ...template, roots };
+    }
+    return null;
+  }
+  function workPageStatus(page) {
+    if (!page?.body || page.readyState === "loading") return "unknown";
+    const statuses = [...page.querySelectorAll(".testTit_status")].filter((status) =>
+      status.checkVisibility({ checkVisibilityCSS: true }));
+    if (statuses.some((status) => /^(未完成|未提交|待提交|待作答|未作答|进行中|已暂存|提交失败)/.test(status.innerText.trim()))) {
+      return "pending";
+    }
+    if (submittedWorkPath.test(new URL(page.URL).pathname) ||
+        statuses.some((status) => status.classList.contains("testTit_status_complete"))) return "submitted";
+    return "unknown";
+  }
+  function chapterWorkPage(frame) {
+    const page = frame?.isConnected && frame.contentDocument;
+    if (!page?.body || page.readyState === "loading" || page.URL === "about:blank") return null;
+    const status = workPageStatus(page);
+    if (status === "submitted") return { page, status };
+    const questions = workQuestions(page);
+    if (questions || status === "pending") return { page, status, questions };
+    for (const child of page.querySelectorAll("iframe")) {
+      const work = chapterWorkPage(child);
+      if (work) return work;
+    }
+    return null;
+  }
+  async function waitForChapterWorkPage(frame, aborted) {
+    const deadline = Date.now() + 5000;
+    while (!aborted()) {
+      const work = chapterWorkPage(frame);
+      if (work || Date.now() >= deadline) return work;
+      await sleepMs(200);
+    }
+    return null;
   }
   // The OCS selectors locate the native Chaoxing video quiz and its submit button.
   const videoQuizOptionSelector = ".ans-videoquiz-opt label";
@@ -2488,9 +2555,8 @@
         return;
       }
       const current = () => parents() && frame.isConnected && frame.contentDocument === page;
-      const roots = [...page.querySelectorAll(".TiMu")].filter((root) =>
-        root.querySelector(".clearfix .fontLabel") && root.querySelector('input[name^="answertype"]'));
-      if (roots.length) pages.push({ page, roots, current });
+      const questions = workQuestions(page);
+      if (questions) pages.push({ page, ...questions, current });
       for (const child of page.querySelectorAll("iframe")) visit(child, current);
     };
     if (cardsFrame) visit(cardsFrame, () => true);
@@ -2525,7 +2591,7 @@
       const task = Promise.resolve().then(action);
       this.answerTask = task;
       try {
-        await task;
+        return await task;
       } catch (error) {
         this.askStore.log("答题流程中断：" + error.message, "error");
       } finally {
@@ -2550,7 +2616,7 @@
       });
       return pending;
     }
-    async redoQuestions(iframeWindow, kind, label, roots, isCurrent = () => true) {
+    async redoQuestions(iframeWindow, kind, label, roots, { isCurrent = () => true, aborted = () => false } = {}) {
       const canEdit = isEditableQuestion;
       const questions = [...roots].filter(canEdit);
       if (!questions.length) {
@@ -2584,10 +2650,10 @@
             this.askStore.log("第 " + (index + 1) + " 题将在 " + wait + " 秒后发送。", "info");
             await sleep(wait);
           }
-          if (!current()) break;
+          if (!current() || aborted()) return;
           window._aiQIdx = index;
           question.allAnswer = await getAnswers(question, root, iframeWindow);
-          if (!current()) {
+          if (!current() || aborted()) {
             this.askStore.log("题目页面已变化，强制重新答题已结束。", "info");
             return;
           }
@@ -2600,15 +2666,28 @@
           if (result) written++;
           this.askStore.log("第 " + (index + 1) + " 题" + (result ? "已更新答案" : "未写入新答案"), result ? "success" : "error");
         }
-        this.askStore.log("重新答题结束，已更新 " + written + " / " + questions.length + " 题，请检查结果。", written === questions.length ? "success" : "info");
+        const summary = "重新答题结束，已更新 " + written + " / " + questions.length + " 题";
+        if (!written) {
+          this.askStore.log(summary + "。", "info");
+          return;
+        }
+        if (!isCurrent() || aborted() || iframeWindow.document !== page || page.URL !== url) return;
+        this.askStore.log("正在暂时保存重新填写的答案。", "info");
+        const saved = await this._tempSaveWork(iframeWindow, { aborted });
+        if (saved === "aborted" || aborted()) return;
+        const result = saved === true ? "已暂时保存" : saved === "unknown" ? "已请求暂存，结果待确认" : "未能暂时保存，请检查页面";
+        this.askStore.task.status = result;
+        this.askStore.log(summary + "，" + result + "。", saved === true ? "success" : "info");
       });
     }
-    async redoChapter() {
+    async redoChapter(aborted) {
       if (this.askStore.answering) return;
       const { pages, pending } = chapterQuizPages(document.querySelector("#iframe"));
       const editable = pages.find(({ roots }) => roots.some(isEditableQuestion));
       if (editable) {
-        await this.redoQuestions(editable.page.defaultView, "1", "章节测验", editable.roots, editable.current);
+        await this.redoQuestions(editable.page.defaultView, editable.kind, "章节测验", editable.roots, {
+          isCurrent: editable.current, aborted
+        });
       } else if (pages.length) {
         this.askStore.log("已找到章节测验，但当前题目不可编辑。如页面提供「重新作答」，请先进入作答页。", "info");
       } else {
@@ -2830,12 +2909,12 @@
         return true;
       };
       decode(iframeWindow);
-      const Timu = iframeWindow.document.querySelectorAll(".TiMu");
-      if (!Timu)
-        return;
+      const questions = workQuestions(iframeWindow.document);
+      if (!questions) return;
+      const { roots: Timu, kind, selector } = questions;
       let ques = [], succ = 0, aiAnswered = 0;
       for (let i = 0; i < Timu.length; i++) {
-        let data = getQuestion("1", Timu[i]);
+        let data = getQuestion(kind, Timu[i]);
         console.log(data), ques.push(data);
       }
       this.askStore.reset(), this.askStore.count = ques.length, this.askStore.task.name = "章节测验";
@@ -2886,7 +2965,7 @@
       const choiceState = () => {
         const doc = iframeWindow.document;
         let Ti = [];
-        try { Ti = doc.querySelectorAll(".TiMu"); } catch (e) {}
+        try { Ti = doc.querySelectorAll(selector); } catch (e) {}
         const missing = [];
         let total = 0, unknown = 0;
         for (let i = 0; i < ques.length; i++) {
@@ -2905,7 +2984,7 @@
       const refillChoices = () => {
         const doc = iframeWindow.document;
         let Ti = [];
-        try { Ti = doc.querySelectorAll(".TiMu"); } catch (e) {}
+        try { Ti = doc.querySelectorAll(selector); } catch (e) {}
         const st = choiceState();
         for (let n = 0; n < st.missing.length; n++) {
           const idx = st.missing[n], timu = Ti[idx];
@@ -2963,7 +3042,7 @@
         }
       } catch (e) { console.log("[答案模型] 校验异常:", e); }
       if (this.defaultConfig.autoSubmit) {
-        let tempsaved = false;   // 因答案不完整而改为「暂存」：不算失败、不阻止跳章（与关闭自动提交一致）
+        let tempsaved = false;
         // 诊断：哪几题没把答案真正填进页面（填入失败时学习通会弹“您还有未做完的X，确认提交吗？”）
         const unfilled = [];
         for (let i = 0; i < ques.length; i++) "danger" === this.askStore.get(i).status && unfilled.push(i + 1);
@@ -2971,7 +3050,6 @@
         if (aiAnswered / ques.length < 0.5 && ques.length > 2) {
           // ★ 覆盖率过低（多为 API 异常 / 多数题目没取到答案）→ 不再判「提交失败」，
           //   改为与「关闭自动提交」完全一致：调页面原生「临时保存」暂存已有答案，
-          //   不算失败、也不阻止跳章（答案已入库不会丢），稍后手动补答并提交即可。
           const tLow = Date.now();
           this.askStore.log("AI答案覆盖率过低，改为调用页面「临时保存」暂存，等待页面回执…", "info");
           const savedLow = await this._tempSaveWork(iframeWindow, ctx);
@@ -2994,8 +3072,7 @@
             this.askStore.log("章节测验已完成（提交耗时 " + submitCost + "）", "success");
           } else if ("tempsaved" === submitted) {
             // ★ 部分题目没拿到答案（AI 返回空 / 未能写入页面）→ 已改为「临时保存」暂存，与「关闭自动提交」一致：
-            //   不算失败、也不阻止跳章（答案已入库不会丢），可稍后手动补答并提交。
-            tempsaved = true;
+              tempsaved = true;
             this.askStore.log("本章有题目未取得答案，未提交空白卷；已调用页面「临时保存」暂存当前答案（提交尝试耗时 " + submitCost + "），请稍后手动补充并提交", "error");
           } else if ("unconfirmed" === submitted) {
             this.askStore.submitFailed = true, this.askStore.log("未能确认提交结果（已等待 " + submitCost + "），已停止自动跳章，请手动确认本章提交状态", "error");
@@ -3011,7 +3088,8 @@
         } else if (tempsaved) {
           this.askStore.task.status = "已暂存(未提交)，AI覆盖:" + aiAnswered + "/" + ques.length + (aiAnswered < ques.length ? " 填入:" + succ : "");
         } else {
-          this.askStore.task.status = "章节测验已完成" + (aiAnswered < ques.length ? ",AI覆盖:" + aiAnswered + "/" + ques.length + " 填入:" + succ : "，全部答出");
+          this.askStore.task.status = "章节测验已提交";
+          return true;
         }
       } else {
         // ★ 关闭「自动提交」→ 调页面原生 noSubmit() 做「临时保存(暂存)」：答案入库，之后可手动提交。
@@ -3064,11 +3142,12 @@
       if (!hasFn && !btn) { console.log("[暂存] 本页未提供 noSubmit()/暂存按钮，答案仅保留在当前页面"); panelLog("[暂存] 本页未提供 noSubmit()/暂存按钮，答案仅保留在当前页面", "error"); return false; }
       if (aborted()) return "aborted";
 
-      const readBtnTxt = () => String(w.document.querySelector("#tempsave")?.textContent || "").replace(/\s+/g, "");
+      const saveDoc = w.document;
+      const readBtnTxt = () => String(saveDoc.querySelector("#tempsave")?.textContent || "").replace(/\s+/g, "");
       const txtBefore = readBtnTxt();
-      const hooked = pageAction(w, "hookPopups", { confirm: false });
+      const hooked = runtime.pageAction(saveDoc, "hookPopups", { confirm: false });
       const restorePopups = () => {
-        if (hooked) pageAction(w, "restorePopups");
+        if (hooked) runtime.pageAction(saveDoc, "restorePopups");
       };
       try {
         if (hasFn) pageAction(w, "save");
@@ -3085,19 +3164,21 @@
       const okRe = /保存成功|暂存成功/;
       // 暂存失败文案：沿用 _submitWork 里 failRe 的核心项（此处不能跨作用域复用其局部变量，故局部定义精简版）
       const saveFailRe = /(提交失败|作业提交失败|保存失败|出错|异常|请重试|未成功|服务器繁忙|系统繁忙|网络异常|操作失败|账号发生异常|请刷新页面后重试|超过教师限制字数|字数未达到|只能录入不能粘贴)/;
-      let ok = false, hardFail = "";
+      let ok = false, hardFail = "", changed = false;
       const waitStarted = Date.now();
       for (let waited = 0; waited < TEMPSAVE_WAIT_MS; waited += POLL) {
         if (aborted()) { restorePopups(); return "aborted"; }
         // ① 明确失败文案 → 立即判失败（不必等满窗口）
-        const alerts = pageAction(w, "drainPopups") || [];
+        const alerts = runtime.pageAction(saveDoc, "drainPopups") || [];
         const bad = alerts.find((message) => saveFailRe.test(message));
         if (bad) { hardFail = bad; break; }
         // ② 正向：alert 出现「保存成功」/「暂存成功」
         if (alerts.some((message) => okRe.test(message))) { ok = true; break; }
         // ③ 正向：按钮文案已从「正在暂存...」复位（complete 回调的副作用）
         const nowTxt = readBtnTxt();
-        if (nowTxt && "正在暂存" !== nowTxt && (txtBefore ? nowTxt === txtBefore : ("暂时保存" === nowTxt || "暂存" === nowTxt))) { ok = true; break; }
+        if (changed && nowTxt && nowTxt === txtBefore) { ok = true; break; }
+        if (nowTxt && nowTxt !== txtBefore) changed = true;
+        if (w.document !== saveDoc) break;
         await sleepMs(POLL);
       }
       restorePopups();
@@ -3152,7 +3233,6 @@
         collectWins().forEach(function(w) { try { if (w.document) out.push(w.document); } catch (e) {} });
         return out;
       };
-      const readFrameHref = () => { try { return iframeWindow.location.href; } catch (e) { return ""; } };
       const textOf = (el) => {
         if (!el) return "";
         try {
@@ -3166,16 +3246,20 @@
       //    绝不能被当成“取消”，否则等于用户手动点了取消、提交被放弃
       //  - alert 只记录文本（如“作业提交失败”），既不阻塞脚本，也便于判定提交结果
       const popupDocs = new Set();
+      let submitReceipt = "";
       const readPopups = () => {
         for (const page of getWins()) {
           try {
             const doc = page.document;
             if (!popupDocs.has(doc) && pageAction(page, "hookPopups", { confirm: true })) popupDocs.add(doc);
-            if (popupDocs.has(doc)) captured.push(...(runtime.pageAction(doc, "drainPopups") || []));
+            if (popupDocs.has(doc)) {
+              const messages = runtime.pageAction(doc, "drainPopups") || [];
+              captured.push(...messages);
+              if (page === iframeWindow) submitReceipt ||= messages.find((message) => submitSuccess.test(message.trim())) || "";
+            }
           } catch {}
         }
       };
-      readPopups();
       const restorePopups = () => {
         for (const doc of popupDocs) {
           try { runtime.pageAction(doc, "restorePopups"); } catch {}
@@ -3186,8 +3270,7 @@
       //   它们不会走提交、也不会留弹层，脚本等满 20s 只能落到 unconfirmed。把文案点名才能在日志里说清原因。
       //   注意用长句（避免与页面静态说明文字误撞，例如「最多选2项」这类提示就不加进来）。
       const failRe = /(提交失败|作业提交失败|提交出错|提交异常|请重试|未成功|服务器繁忙|系统繁忙|网络异常|操作失败|保存失败|账号发生异常|请刷新页面后重试|答案超过教师限制字数|答案字数未达到教师设置的最少字数要求|只能录入不能粘贴)/;
-      const okRe = /(提交成功|已提交|提交完成|作答已提交|保存成功|重新作答|查看答案)/;              // 用于原生弹窗文本
-      const okPageRe = /(提交成功|答案已保存|已提交成功|提交完成)/;                                   // 用于页面文本（必须收紧：页面里到处是“已完成”“重新作答”等静态文案）
+      const submitSuccess = /^(?:作业|测验|章节测验|随堂检测|课程习题|答案|作答)?(?:已提交成功|提交成功|已提交|提交完成)[！!。.]?$/;
       const unfinishedRe = /(未做完|未完成|还有\s*\d*\s*题)/;                                        // “还有未做完的题”类确认框
       const confirmRe = /(确认提交|未做完|提交吗|是否提交|确定提交)/;                                 // 任意模板的“确认层”文案特征
       const okBtnRe = /^(提交|确定|确认|是|继续|好的|好|OK|Ok|ok|立即提交)$/;                          // 确认按钮文案
@@ -3324,7 +3407,7 @@
             try { btn = box.querySelector(cfg.ok); } catch (e) {}
             if (!isVisible(btn)) btn = pickOkBtn(box);
             if (!isVisible(btn)) { try { btn = d.querySelector(cfg.ok); } catch (e) {} }   // 最后兜底：整篇文档里找
-            return firePopup(cfg.label, textOf(box).slice(0, 120), btn);
+            return { ...firePopup(cfg.label, textOf(box).slice(0, 120), btn), page: d };
           }
           // ③ 通用兜底：任何可见的、文案像“确认提交/未做完”的弹层
           if (doGeneric) {
@@ -3388,21 +3471,32 @@
         return "wait";
       };
 
-      let ok = false, needManual = "", wasAborted = false, lastPopupText = "", unconfirmed = false, failedAny = false, answersBad = false;
+      let ok = false, needManual = "", wasAborted = false, unconfirmed = false, failedAny = false, answersBad = false;
       try {
         for (let attempt = 1; attempt <= 2 && !ok && !needManual && !wasAborted; attempt++) {
           if (aborted()) { wasAborted = true; break; }
-          captured.length = 0; clickCounts = {}; popupHits = 0; lastPopupText = ""; refillDeadline = 0;
-          const startHref = readFrameHref();
+          captured.length = 0; clickCounts = {}; popupHits = 0; submitReceipt = ""; refillDeadline = 0;
           const t0 = Date.now(), deadline = t0 + 20e3;
           let triggered = false;                                  // 是否已成功调用过页面提交入口
-          let clickedConfirm = 0;                                 // 本轮真正点到“确定/提交”的次数（正向证据）
-          let popupClearedAt = 0;                                 // 确认层被点掉、从界面上消失的时刻
           let sawFail = false;                                    // 本轮是否已捕获到明确的失败提示
           while (Date.now() < deadline) {
             if (aborted()) { wasAborted = true; break; }
             const el = Date.now() - t0;
             readPopups();
+            const failMsg = captured.find((message) => failRe.test(message));
+            const txt = readText();
+            if (failMsg || failRe.test(txt)) {
+              sawFail = true;
+              failedAny = true;
+              panelLog("[提交] 捕获失败提示：" + brief(failMsg || txt, 160), "error");
+              break;
+            }
+            const status = workPageStatus(iframeWindow.document);
+            if (status === "submitted" || (triggered && submitReceipt && status !== "pending")) {
+              panelLog("[提交] 页面已确认正式提交" + (submitReceipt ? "（" + submitReceipt + "）" : ""), "success");
+              ok = true;
+              break;
+            }
             // ★★ 触发提交之前，先确认答案还在页面上 ★★
             //   页面提交失败会 location.reload() 清空答案；若此时不重填就直接触发，页面会拿着空模型走完提交链，
             //   交上去就是一张空白卷（页面照样跳转，于是被误判成“提交成功”）。先补写，补不上就拒绝提交。
@@ -3422,37 +3516,15 @@
             }
             if (!triggered && el > 3000) {
               let domBtn = null;
-              const docs = getDocs(), sels = [".btnSubmit", ".btnBlueSubmit", "#btnBlueSubmit", "#submitBtn", ".subBtn", "#submit"];
-              for (let di = 0; di < docs.length && !domBtn; di++) {
-                for (let si = 0; si < sels.length && !domBtn; si++) {
-                  let b = null;
-                  try { b = docs[di].querySelector(sels[si]); } catch (e) {}
-                  if (isVisible(b)) domBtn = b;
-                }
-              }
+              const sels = [".btnSubmit", ".btnBlueSubmit", "#btnBlueSubmit", "#submitBtn", ".subBtn", "#submit"];
+              domBtn = sels.map((selector) => iframeWindow.document.querySelector(selector)).find(isVisible);
               if (domBtn) { try { domBtn.click(); triggered = true; console.log("[提交] 已点击页面提交按钮:", sels.join("/")); panelLog("[提交] 第 " + attempt + " 次尝试：已点击页面提交按钮（" + sels.join("/") + "）", "info"); } catch (e) {} }
             }
             // ★ 弹层巡检：每轮都查、都点。“您还有未做完的多选题，确认提交吗？”与普通“确认提交？”都必须点掉，
             //   这里永远点确定/提交，绝不当成“取消”（这两个框的确定按钮正是页面发起真正提交的入口）
             const hit = popupCheck();
             if (hit && hit.manual) { needManual = hit.label; break; }
-            if (hit) {
-              if (hit.text) lastPopupText = hit.text;
-              if (hit.clicked) clickedConfirm++;
-              if (hit.lowScore) console.log("[提交] 本章提交成功、但未达到及格线（已点“取消”继续，未触发重做）");
-              popupClearedAt = 0;
-            } else if (clickedConfirm > 0 && !popupClearedAt) popupClearedAt = Date.now();
-            // ★ 结果判定
-            const failMsg = captured.filter(function(m) { return failRe.test(m); })[0];
-            const txt = readText();
-            if (failMsg || failRe.test(txt)) { sawFail = true; failedAny = true; console.log("[提交] 捕获失败提示:", failMsg || txt.slice(0, 120)); panelLog("[提交] 捕获失败提示：" + brief(failMsg || txt.slice(0, 120), 160), "error"); break; }
-            if (captured.some(function(m) { return okRe.test(m); }) || okPageRe.test(txt)) { console.log("[提交] 检测到提交成功提示"); panelLog("[提交] 检测到提交成功提示：" + brief(captured.filter(function(m) { return okRe.test(m); })[0] || "页面文案", 120), "success"); ok = true; break; }
-            // 正向证据①：确认层被我们点掉、且之后 2.5 秒内没再冒弹层、也没有失败提示 → 提交确实发出去了
-            if (clickedConfirm > 0 && popupClearedAt && Date.now() - popupClearedAt > 2500 && !popupCheck()) {
-              console.log("[提交] 确认弹层已点掉且无失败提示，判定提交成功（最后弹层:", lastPopupText || "(无)", "）"); panelLog("[提交] 确认弹层已点掉且无失败提示，判定提交成功（最后弹层：" + brief(lastPopupText || "(无)", 100) + "）", "success"); ok = true; break;
-            }
-            // 正向证据②：提交后页面自己跳走了（confirmSubmitWork 成功时会 location.href = data.url）
-            if (clickedConfirm > 0 && readFrameHref() !== startHref) { console.log("[提交] 提交后页面已跳转，判定提交成功"); panelLog("[提交] 提交后页面已跳转，判定提交成功", "success"); ok = true; break; }
+            if (triggered && hit && submitSuccess.test(hit.text) && hit.page === iframeWindow.document) submitReceipt = hit.text;
             await sleepMs(200);
           }
           if (needManual || wasAborted || ok || answersBad) break;
@@ -3465,15 +3537,10 @@
           } else if (stuck) {
             console.log("[提交] 第 " + attempt + " 次结束仍有弹层未被点掉:", stuck.text || stuck.label, "；已点弹层次数:", popupHits);
             await sleepMs(1200);
-          } else if (clickedConfirm > 0) {
-            console.log("[提交] 第 " + attempt + " 次结束：确认弹层已点掉、无失败提示，判定提交成功（最后弹层:", lastPopupText || "(无)", "）");
-            ok = true;
           } else {
-            // ★ 没有任何“已提交”的正向证据时，绝不判成功。
-            //   旧实现走到这里会无条件 ok = true（“无失败提示、无残留弹层”=成功），
-            //   于是弹层没人点、提交根本没发生，脚本却报“章节测验已完成，全部答出”并自动跳到下一章。
             unconfirmed = true;
-            console.log("[提交][诊断] 第 " + attempt + " 次：未找到确认弹层，也未捕获成功/失败提示；可见候选:", dumpCandidates());
+            console.log("[提交][诊断] 未收到正式提交回执；可见候选:", dumpCandidates());
+            if (triggered) break;
             if (attempt < 2) await sleepMs(1200);
           }
         }
@@ -3492,7 +3559,6 @@
         // ★★ 本轮修复（核心）★★
         //   答案不完整（有题目 AI 没给出答案 / 没能写进页面模型）时，**不再直接判「提交失败」**：
         //   改为调用页面原生的「暂时保存」(noSubmit) 把已有答案存进服务器 —— 与「关闭自动提交」的行为完全一致。
-        //   答案不会丢，稍后手动补答再提交即可；按用户要求，暂存不算失败、也不阻止跳章。
         const saved = await this._tempSaveWork(iframeWindow, ctx);
         if ("aborted" === saved) return "aborted";
         if (false !== saved) {   // true 或 "unknown"（已触发但未确认）都算「已暂存」，不判失败
@@ -3503,8 +3569,8 @@
         this.askStore.log("页面上没有可提交的答案（答案没写进页面模型，或被页面刷新/失败重载清空），自动补写未成功，本页也没有暂存入口，已停止自动跳章，请手动检查", "error");
         return false;
       }
-      if (!ok && (failedAny || unconfirmed)) {
-        // ★ 1.2.8：页面报失败（如 alert「作业提交失败！」）或「未确认结果」时，不再直接判「提交失败」。
+      if (!ok && failedAny && !unconfirmed) {
+        // 页面明确返回提交失败时，尝试暂存已填答案。
         //   理由：这两条路径下**答案多数已经写进 DOM / 页面模型**，此时调页面原生「临时保存」
         //   (noSubmit) 仍有意义 —— 答案能入库、不丢，稍后手动补答再提交即可。
         //   比旧行为（停在页面上什么都不做、还阻止跳章）严格更优。
@@ -3523,7 +3589,7 @@
         return false;
       }
       if (!ok) {
-        this.askStore.log("未能确认提交结果（未检测到确认弹层，也未捕获成功/失败提示），已停止自动跳章，请手动确认", "error");
+        this.askStore.log("未能确认提交结果（页面未返回正式提交回执），已停止自动跳章，请手动确认", "error");
         return "unconfirmed";
       }
       return true;
@@ -3533,8 +3599,7 @@
       //   旧版 decode() 只在章节测验 work() 里调用，作业/考试页命中加密题时必然全错。
       decode(_unsafeWindow);
       const Timu = _unsafeWindow.document.querySelectorAll(".questionLi");
-      if (!Timu)
-        return;
+      if (!Timu.length) return;
       let ques = [];
       for (let i = 0; i < Timu.length; i++) {
         let data = getQuestion("2", Timu[i]);
@@ -3561,8 +3626,7 @@
         tmp ? (this.askStore.get(i).status = "primary", this.askStore.get(i).answer = tmp, succ++) : (this.askStore.get(i).status = "danger", this.askStore.get(i).answer = "暂无答案"), this.askStore.get(i).dom = Timu[i];
       }
       this.askStore.log("作业答题完成：共 " + ques.length + " 题，AI 给出答案 " + aiAnswered + " 题，成功写入页面 " + succ + " 题，耗时 " + fmtSec(Date.now() - answerStarted), aiAnswered === ques.length ? "success" : "error");
-      // ★ 1.2.12：补上 resolve()。旧实现答完从不 resolve ⇒ 调用方 `await homework()` 永远挂起。
-      return;
+      this.askStore.task.status = "等待正式提交";
     }
     async exam() {
       // ★ 1.2.12：考试页同样可能是字体加密题面 —— 先解码，否则送给 AI 的是乱码，AI 只能照乱码作答。
@@ -3623,9 +3687,6 @@
         contentWindow.scrollTo(0, contentWindow.document.body.scrollHeight), this.askStore.log("PDF 文档已滚动到底部", "success"), resolve();
       });
     }
-    async s(iframeWindow) {
-      /* 已完成的章节测验，无需处理 */
-    }
   }
   const _self = _unsafeWindow, top = _self.top;
   const pinia = pinia$1.createPinia(), formStore = useformStore(pinia);
@@ -3664,33 +3725,36 @@
       }
       const cxModel = new Cx();
       cxModel.askStore.redo = async () => {
-        if (cxModel.cancelPendingSwitch) {
-          const chapterKey = readChapterKey();
-          cxModel.cancelPendingSwitch();
-          await Promise.resolve();
-          if (readChapterKey() !== chapterKey) return;
-          return cxModel.redoChapter();
-        }
+        const chapter = readChapterIdentity();
+        if (chapter) setRedoChapterLock(chapter);
+        cxModel.cancelPendingSwitch?.();
+        await Promise.resolve();
         if (runningTask) {
-          skipChapterSwitch = true;
           cxModel.askStore.log("已取消本章自动切换。当前任务完成后可重新答题。", "info");
           return;
         }
-        return cxModel.redoChapter();
+        const aborted = () => {
+          const current = readChapterIdentity();
+          return !!chapter && !!current && current !== chapter;
+        };
+        if (!aborted()) await cxModel.redoChapter(aborted);
+        if (chapter && !aborted()) {
+          cxModel.askStore.msg([cxModel.askStore.task.status, "请手动切换章节后继续"].filter(Boolean).join(" · "));
+        }
       };
       cxModel.askStore.log("脚本初始化成功！", "success");
       // 构建标识：用于从 F12 控制台直接确认“当前实际运行的到底是哪一版脚本”，
       // 便于确认当前页面加载的扩展版本。
-      const BUILD_TAG = "2.1.7-video-quiz";
+      const BUILD_TAG = "2.1.8-chapter-loop";
       try {
-        console.log("[构建] 学习通AI助手 已加载 | version=2.1.7 build=" + BUILD_TAG + " | 特征: 全帧递归找确认弹层 / 确定性直写答案模型#answer<qid> / 补写链路已修(改读allAnswer并拍平) / 及格线弹窗点取消(不重做) / 自动答题开关已接入(死开关修复) / 关闭自动提交或答案异常→调noSubmit暂存 / 暂存有三态回执(true/false/unknown,不再谎报) / 最大输出tokens可配(默认4096) / finish_reason截断重试 / 思考模式+强度可选 / 判断题精确匹配 / timeout=90s(超时额外重试1次) / 空答案自动重试 / 元数据加@connect*(任意API域名可用) / 模型列表自动获取+手动选择/输入+连接测试 / 选项字母按实际选项数动态生成(5选项不再选不到E) / 考试页无答案不自动跳题 / 作业与考试页也做字体解码 / 提示词按题型拆分(选择只出字母/判断只出两字/填空#分隔)+强制给出答案不留空 / 填空答案自动去首尾空格 / 安全加固(不向页面暴露store/接口返回纯文本防XSS/API地址限https或本地http/关闭自动拉取模型)");
+        console.log("[构建] 学习通AI助手 已加载 | version=2.1.8 build=" + BUILD_TAG + " | 特征: 全帧递归找确认弹层 / 确定性直写答案模型#answer<qid> / 补写链路已修(改读allAnswer并拍平) / 及格线弹窗点取消(不重做) / 自动答题开关已接入(死开关修复) / 关闭自动提交或答案异常→调noSubmit暂存 / 暂存有三态回执(true/false/unknown,不再谎报) / 最大输出tokens可配(默认4096) / finish_reason截断重试 / 思考模式+强度可选 / 判断题精确匹配 / timeout=90s(超时额外重试1次) / 空答案自动重试 / 元数据加@connect*(任意API域名可用) / 模型列表自动获取+手动选择/输入+连接测试 / 选项字母按实际选项数动态生成(5选项不再选不到E) / 考试页无答案不自动跳题 / 作业与考试页也做字体解码 / 提示词按题型拆分(选择只出字母/判断只出两字/填空#分隔)+强制给出答案不留空 / 填空答案自动去首尾空格 / 安全加固(不向页面暴露store/接口返回纯文本防XSS/API地址限https或本地http/关闭自动拉取模型)");
       } catch (e) {}
       // ===== 章节任务调度（支持“手动切章抢占”）=====
       // runningTask  是否有章节任务正在执行
       // taskEpoch    任务代次：+1 即让正在跑的任务在下一个检查点自行中止
       // handledKey   已交给任务处理的“规范化地址标识”（防止同一章节重复执行）
       // pendingKey   任务执行期间用户切换到的新内容标识（旧任务退出后立即接手）
-      let runningTask = false, skipChapterSwitch = false, taskEpoch = 0, handledKey = null, pendingKey = null, navSeen = false, seenKey = null, seenTimes = 0;
+      let runningTask = false, taskEpoch = 0, handledKey = null, pendingKey = null, navSeen = false, seenKey = null, seenTimes = 0;
       const SLOG = function() { try { console.log.apply(console, ["[调度]"].concat([].slice.call(arguments))); } catch (e) {} };
       const shortUrl = (u) => {
         if (!u) return String(u);
@@ -3719,10 +3783,30 @@
         } catch (e) { return null; }
       };
       const readChapterKey = () => normalizeUrl(readChapterUrl());
+      const readChapterIdentity = () => {
+        const url = readChapterUrl();
+        if (!url || url === "about:blank") return null;
+        const params = new URL(url).searchParams;
+        const chapter = params.get("chapterId") || document.querySelector("#curChapterId")?.value;
+        return chapter ? [params.get("courseId") || params.get("courseid") || "", chapter].join(":") : normalizeUrl(url);
+      };
+      const redoLockKey = "cx-study-redo-chapter";
+      let redoChapterLock;
+      try { redoChapterLock = sessionStorage.getItem(redoLockKey); } catch {}
+      const setRedoChapterLock = (chapter) => {
+        redoChapterLock = chapter;
+        try {
+          if (chapter) sessionStorage.setItem(redoLockKey, chapter);
+          else sessionStorage.removeItem(redoLockKey);
+        } catch {}
+      };
+      const chapterLocked = () => {
+        const chapter = readChapterIdentity();
+        return !!redoChapterLock && (!chapter || chapter === redoChapterLock);
+      };
       const startWork = async () => {
-        if (runningTask || cxModel.askStore.answering) return;
+        if (runningTask || cxModel.askStore.answering || chapterLocked()) return;
         runningTask = true;
-        skipChapterSwitch = false;
         const myEpoch = ++taskEpoch;
         const aborted = () => myEpoch !== taskEpoch;
         const ctx = { aborted };
@@ -3733,9 +3817,8 @@
           SLOG("任务中止(epoch " + myEpoch + ")：检测到用户已切换内容");
           cxModel.askStore.log("检测到已手动切换章节，已中止当前任务", "info");
         };
-        let submitFailedThisRound = false, doneChapterUrl = null;
+        let doneChapterUrl = null, repeatSingleChapter = false;
         try {
-        var _a, _b, _c, _d, _e;
         await waitElementLoaded(_self, "#iframe");
         if (aborted()) return bail();
         const cardsIframe = _self.document.querySelector("#iframe");
@@ -3751,69 +3834,74 @@
         if (config.autoVideo || config.autoAudio || config.autoDocument || config.autoAnswer) {
           pageAction(top, "scrollToJob");
         }
-        let jobList = _self1.document.querySelectorAll(".ans-job-icon") || [];
-        if (!jobList.length) cxModel.askStore.log("当前章节没有任务点。", "info");
-        for (let i = 0; i < jobList.length; i++) {
-          if (aborted()) { bail(); break; }
-          const item = jobList[i];
-          if ((_a = item.parentElement) == null ? void 0 : _a.classList.contains("ans-job-finished")) {
-            const iframe = (_b = item.parentElement) == null ? void 0 : _b.querySelector("iframe");
-            if (iframe == null ? void 0 : iframe.src.match(/\/ananas\/modules\/work\/index.html/)) {
-              await waitIframeLoaded(iframe), JSON.parse(iframe.getAttribute("data"));
-              const workIframe = (_c = iframe.contentWindow) == null ? void 0 : _c.document.querySelector("iframe");
-              workIframe && (await waitIframeLoaded(workIframe), cxModel.s(workIframe.contentWindow));
+        const chapterPage = _self1.document;
+        const quizFrames = new Set(chapterWorkFrames(chapterPage));
+        const taskFrames = chapterTaskFrames(chapterPage);
+        const jobs = new Set([...taskFrames, ...quizFrames]);
+        const isTask = (frame, taskFrames) => taskFrames.has(frame) || workTaskPointFinished(frame);
+        const quizReceipts = new Map();
+        const quizSubmitted = (frame, work) => !!work && (work.status === "submitted" ||
+          (work.status === "unknown" && quizReceipts.get(frame) === work.page));
+        if (!jobs.size) cxModel.askStore.log("当前章节没有任务点。", "info");
+        for (const iframe of jobs) {
+          if (aborted()) return bail();
+          if (quizFrames.has(iframe)) {
+            if (!isTask(iframe, taskFrames) && !getConfig().includeNonTaskQuizzes) continue;
+            const work = await waitForChapterWorkPage(iframe, aborted);
+            if (aborted()) return bail();
+            const info = JSON.parse(iframe.getAttribute("data") || "{}");
+            const title = info.title || info.name || iframe.title || "章节测验/课程习题";
+            if (quizSubmitted(iframe, work)) {
+              const waitingPoint = isTask(iframe, taskFrames) && !workTaskPointFinished(iframe);
+              cxModel.askStore.log(title + (waitingPoint ? "已提交，等待任务点状态更新。" : "已正式提交。"), waitingPoint ? "info" : "success");
+            } else if (!getConfig().autoAnswer) {
+              cxModel.askStore.log(title + "待确认提交，当前等待手动作答或提交。", "info");
+            } else if (work?.questions?.roots.some(isEditableQuestion)) {
+              cxModel.askStore.log("正在处理：" + title, "info");
+              const submitted = await cxModel.runAnswerTask(() => cxModel.work(work.page.defaultView, ctx));
+              if (aborted()) return bail();
+              if (submitted === true) quizReceipts.set(iframe, work.page);
+            } else {
+              cxModel.askStore.log(title + "的提交状态未确认，请打开作答页检查。", "info");
             }
-            console.log(iframe.src, "已完成"), cxModel.askStore.log("已完成的任务点,跳过");
-          } else {
-            const iframe = (_d = item.parentElement) == null ? void 0 : _d.querySelector("iframe");
-            await waitIframeLoaded(iframe);
-            if (aborted()) { bail(); break; }
-            const otherInfo = JSON.parse(iframe.getAttribute("data"));
-            if (cxModel.askStore.log(`正在完成任务:${otherInfo.name || otherInfo.title}`), iframe == null ? void 0 : iframe.src.match(/\/ananas\/modules\/video\/index\.html/)) {
-              if (!formStore.forminput.autoVideo) {
-                cxModel.askStore.log("视频任务已跳过", "success");
-                continue;
-              }
-              await cxModel.video(iframe.contentWindow, ctx, otherInfo.title || otherInfo.name);
-              if (aborted()) { bail(); break; }
-              cxModel.askStore.log("视频任务已完成", "success");
-            } else if (iframe == null ? void 0 : iframe.src.match(/\/ananas\/modules\/work\/index.html/)) {
-              if (false === formStore.forminput.autoAnswer) {   // ★「自动答题」开关：显式关闭才跳过（原先该开关是死的，永不读取；用 ===false 防老配置缺键被误判为关闭）
-                cxModel.askStore.log("自动答题已关闭，跳过本节测验/作业", "success");
-                continue;
-              }
-              cxModel.askStore.log("即将开始做作业", "info");
-              const workIframe = (_e = iframe.contentWindow) == null ? void 0 : _e.document.querySelector("iframe");
-              if (workIframe) {
-                await waitIframeLoaded(workIframe);
-                await cxModel.runAnswerTask(() => cxModel.work(workIframe.contentWindow, ctx));
-                if (aborted()) { bail(); break; }
-                if (cxModel.askStore.submitFailed) submitFailedThisRound = true;
-                cxModel.askStore.log("作业任务已完成", "success");
-              }
-            } else if (iframe == null ? void 0 : iframe.src.match(/\/ananas\/modules\/audio\/index.html/)) {
-              if (!getConfig().autoAudio) {
-                cxModel.askStore.log("音频任务已跳过", "success");
-                continue;
-              }
-              if (iframe) {
-                await waitIframeLoaded(iframe);
-                if (aborted()) { bail(); break; }
-                await cxModel.audio(iframe.contentWindow, ctx, otherInfo.title || otherInfo.name);
-                if (aborted()) { bail(); break; }
-                cxModel.askStore.log("音频任务已完成", "success");
-              }
-            } else if (iframe?.src.match(/\/ananas\/modules\/pdf\/index.html/)) {
-              if (getConfig().autoDocument) {
-                await waitIframeLoaded(iframe);
-                await cxModel.pdf(iframe.contentWindow);
-                cxModel.askStore.log("pdf任务已完成", "success");
-              } else cxModel.askStore.log("文档任务已跳过", "info");
-            } else cxModel.askStore.log("未知任务跳过", "info");
+            continue;
           }
+          if (workTaskPointFinished(iframe)) {
+            cxModel.askStore.log("已完成的任务点，跳过。", "info");
+            continue;
+          }
+          await waitIframeLoaded(iframe);
+          if (aborted()) return bail();
+          const otherInfo = JSON.parse(iframe.getAttribute("data") || "{}");
+          const title = otherInfo.name || otherInfo.title;
+          cxModel.askStore.log("正在完成任务：" + title);
+          if (iframe.src.match(/\/ananas\/modules\/video\/index\.html/)) {
+            if (!formStore.forminput.autoVideo) {
+              cxModel.askStore.log("视频任务已跳过", "success");
+              continue;
+            }
+            await cxModel.video(iframe.contentWindow, ctx, otherInfo.title || otherInfo.name);
+            if (aborted()) return bail();
+            cxModel.askStore.log("视频任务已完成", "success");
+          } else if (iframe.src.match(/\/ananas\/modules\/audio\/index\.html/)) {
+            if (!getConfig().autoAudio) {
+              cxModel.askStore.log("音频任务已跳过", "success");
+              continue;
+            }
+            await cxModel.audio(iframe.contentWindow, ctx, otherInfo.title || otherInfo.name);
+            if (aborted()) return bail();
+            cxModel.askStore.log("音频任务已完成", "success");
+          } else if (iframe.src.match(/\/ananas\/modules\/pdf\/index\.html/)) {
+            if (getConfig().autoDocument) {
+              await cxModel.pdf(iframe.contentWindow);
+              cxModel.askStore.log("pdf任务已完成", "success");
+            } else cxModel.askStore.log("文档任务已跳过", "info");
+          } else cxModel.askStore.log("未知任务跳过", "info");
         }
-        cxModel.askStore.log("本节任务点处理完毕，等待 " + formStore.forminput.interval + "s（章节间隔）后检查是否跳章", "info");
-        const shouldSwitch = !skipChapterSwitch && await cxModel.waitForAutoSwitch(formStore.forminput.interval);
+        const loopChapterTests = !!getConfig().loopChapterTests;
+        const switchDelay = loopChapterTests ? chapterLoopInterval : formStore.forminput.interval;
+        cxModel.askStore.log("本节任务点处理完毕，等待 " + switchDelay + "s（章节间隔）后检查是否跳章", "info");
+        const shouldSwitch = !chapterLocked() && await cxModel.waitForAutoSwitch(switchDelay);
         if (aborted()) return bail();
         const curChapterUrl = readChapterUrl() || startChapterUrl;
         // 只有“整轮都停留在本节”才算真正处理完；若期间地址已变（按规范化后比对，忽略会话令牌抖动），
@@ -3821,17 +3909,39 @@
         const stayedPut = normalizeUrl(curChapterUrl) === startChapterKey;
         doneChapterUrl = stayedPut ? curChapterUrl : null;
         SLOG("本轮结束判定: 停留本节=" + stayedPut + "，当前=" + shortUrl(curChapterUrl));
-        if (submitFailedThisRound) {
-          cxModel.askStore.log("检测到本章节提交失败，已停止自动跳章，请手动提交", "error");
-        } else if (!stayedPut) {
+        if (!stayedPut) {
           cxModel.askStore.log("检测到已手动切换内容，跳过自动跳章", "info");
-        } else if (!shouldSwitch) {
+        } else if (!shouldSwitch || chapterLocked()) {
           cxModel.askStore.msg("已取消自动切换，请手动切换");
-        } else if (!formStore.forminput.autoJump) {
+        } else if (loopChapterTests !== !!getConfig().loopChapterTests) {
+          cxModel.askStore.log("循环设置已变化，请手动切换后继续。", "info");
+        } else if (!loopChapterTests && !getConfig().autoJump) {
           cxModel.askStore.msg("由于未开启自动切换,请手动切换");
         } else {
-          const nextChapterBtn = top == null ? void 0 : top.document.querySelector(".nextChapter");
-          nextChapterBtn && nextChapterBtn.click();
+          const currentTaskFrames = chapterTaskFrames(chapterPage);
+          const includeNonTaskQuizzes = getConfig().includeNonTaskQuizzes;
+          const currentQuizzes = new Set(chapterWorkFrames(chapterPage));
+          const pendingWork = [...new Set([...currentQuizzes, ...quizFrames])].some((frame) => {
+            const task = isTask(frame, currentTaskFrames) || taskFrames.has(frame);
+            if (!task && !includeNonTaskQuizzes) return false;
+            return !currentQuizzes.has(frame) || (task && !workTaskPointFinished(frame)) ||
+              !quizSubmitted(frame, chapterWorkPage(frame));
+          });
+          if (pendingWork) {
+            cxModel.askStore.log("随堂检测或课程习题仍待确认提交或任务点完成，已停止自动切章。", "info");
+            return;
+          }
+          if (loopChapterTests) {
+            const chapterId = new URL(curChapterUrl).searchParams.get("chapterId") || top.document.querySelector("#curChapterId")?.value;
+            const first = firstChapterAfterLast(top.document, chapterId);
+            if (first) {
+              cxModel.askStore.log("最后一节已处理完毕，返回第一节继续刷章节测试。", "info");
+              first.control.click();
+              if (first.single) repeatSingleChapter = true;
+              return;
+            }
+          }
+          top.document.querySelector(".nextChapter")?.click();
         }
         } catch (e) {
           console.error("[超星AI助手]", e);
@@ -3842,8 +3952,8 @@
           const curKey = readChapterKey();
           if (doneChapterUrl) {
             // 正常跑完：记下本节；若这期间用户已手动切走，立即接手用户当前所在内容
-            handledKey = normalizeUrl(doneChapterUrl);
-            if (curKey && curKey !== handledKey) {
+            handledKey = repeatSingleChapter ? null : normalizeUrl(doneChapterUrl);
+            if (!repeatSingleChapter && curKey && curKey !== handledKey) {
               SLOG("正常结束后地址已变，立即接手:", shortUrl(readChapterUrl()));
               handledKey = curKey;
               cxModel.askStore.reset();
@@ -3870,7 +3980,7 @@
           if (!cardsIframe.contentWindow) return;
           const curUrl = readChapterUrl();
           const curKey = normalizeUrl(curUrl);
-          if (!curKey) return;
+          if (!curKey || !readChapterIdentity()) return;
           // 连续两轮看到同一地址才算“稳定”
           if (curKey === seenKey) seenTimes++; else { seenKey = curKey; seenTimes = 1; }
           // 地址离开了“已处理内容” → 记一次导航（用于识别“切走再切回同一章”：回来时地址虽相同，但页面已重载）
@@ -3894,6 +4004,17 @@
             return;
           }
           if (cxModel.askStore.answering) return;
+          if (redoChapterLock) {
+            const chapter = readChapterIdentity();
+            if (!chapter) return;
+            if (chapter === redoChapterLock) {
+              handledKey = curKey;
+              navSeen = false;
+              cxModel.askStore.log("强制重新答题已暂停自动切换，请手动切换章节后继续。", "info");
+              return;
+            }
+            setRedoChapterLock(null);
+          }
           handledKey = curKey;
           navSeen = false;
           cxModel.askStore.reset();
@@ -3923,6 +4044,11 @@
       }
       const cxModel1 = new Cx();
       cxModel1.askStore.redo = () => cxModel1.redoQuestions(_unsafeWindow, "2", "作业", document.querySelectorAll(".questionLi"));
+      if (workPageStatus(document) === "submitted") {
+        cxModel1.askStore.task.name = "作业";
+        cxModel1.askStore.log("课程习题已正式提交。", "success");
+        break;
+      }
       if (false === formStore.forminput.autoAnswer) {   // ★「自动答题」开关（显式关闭才跳过）
         cxModel1.askStore.task.name = "作业";
         cxModel1.askStore.log("自动答题已关闭，跳过本次作业", "success");
@@ -3938,7 +4064,8 @@
           cxModel2.cancelPendingSwitch();
           await cxModel2.answerTask;
         }
-        return cxModel2.redoQuestions(_unsafeWindow, "3", "考试", document.querySelectorAll(".mark_table"));
+        await cxModel2.redoQuestions(_unsafeWindow, "3", "考试", document.querySelectorAll(".mark_table"));
+        cxModel2.askStore.msg([cxModel2.askStore.task.status, "请手动切换题目后继续"].filter(Boolean).join(" · "));
       };
       if (!getConfig().autoAnswer) {
         cxModel2.askStore.task.name = "考试";

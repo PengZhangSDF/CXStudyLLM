@@ -20,6 +20,7 @@ function status(element, message, error = false) {
 function syncControls() {
   const locked = preparing || sending;
   ui.capture.disabled = locked || tabId === null;
+  ui["capture-diagnostics"].disabled = locked || tabId === null;
   ui.browse.disabled = locked;
   ui.clear.disabled = locked || !imageUrl;
   ui.send.disabled = locked || !imageUrl;
@@ -154,6 +155,25 @@ async function sendImage(test) {
 
 ui.capture.addEventListener("click", () => {
   void prepareImage(() => captureFullPage(tabId));
+});
+ui["capture-diagnostics"].addEventListener("click", async () => {
+  preparing = true;
+  syncControls();
+  const target = ui["capture-status"];
+  status(target, "正在检查 Edge 截图接口…");
+  try {
+    const { url } = await captureFullPage(tabId, { probe: true });
+    const image = new Image();
+    image.src = url;
+    await image.decode();
+    status(target, "截图自检通过。若「截取整个网页」仍失败，请记录整页截图的完整报错。");
+  } catch (error) {
+    const browser = navigator.userAgent.match(/Edg\/[\d.]+/)?.[0] || navigator.userAgent.match(/Chrome\/[\d.]+/)?.[0] || "浏览器版本未知";
+    status(target, "截图自检失败 · " + browser + " · 扩展 " + chrome.runtime.getManifest().version + " · " + error.message, true);
+  } finally {
+    preparing = false;
+    syncControls();
+  }
 });
 ui.browse.addEventListener("click", () => ui.file.click());
 ui.file.addEventListener("change", () => {
