@@ -29,11 +29,14 @@ function syncControls() {
   ui.address.disabled = sending;
   ui.model.disabled = sending;
   ui.key.disabled = sending;
+  ui.webSearch.disabled = sending;
+  ui.customPrompt.disabled = sending;
   ui["save-key"].disabled = sending;
 }
 
 function currentService() {
-  return { address: ui.address.value.trim(), model: ui.model.value.trim(), protocol: ui.protocol.value };
+  return { address: ui.address.value.trim(), model: ui.model.value.trim(), protocol: ui.protocol.value,
+    customPrompt: ui.customPrompt.value, webSearch: ui.webSearch.checked };
 }
 
 function updateServiceLabel() {
@@ -127,6 +130,7 @@ async function sendImage(test) {
   syncControls();
   ui.answer.hidden = true;
   ui.answer.textContent = "";
+  ui.sources.replaceChildren();
   status(target, test ? "正在验证模型能否读取测试图…" : "正在发送截图并等待解答…");
   const started = performance.now();
   try {
@@ -143,6 +147,17 @@ async function sendImage(test) {
       status(target, (matched ? "图片自检通过" : "图片自检未通过，模型返回的字符与图中不一致") + timing, !matched);
     } else {
       ui.answer.textContent = result.answer;
+      if (result.search) {
+        ui.sources.textContent = result.search.status;
+        for (const source of result.search.sources) {
+          const link = document.createElement("a");
+          link.href = source.url;
+          link.textContent = source.title;
+          link.target = "_blank";
+          link.rel = "noopener noreferrer";
+          ui.sources.append(document.createElement("br"), link);
+        }
+      }
       status(target, (result.partial ? "回答可能被截断" : "解答已返回") + timing, result.partial);
     }
   } catch (error) {
@@ -225,6 +240,8 @@ try {
     const inherited = CxVision.studyService(studyConfig, textAddress);
     service = { address: inherited.url, model: inherited.model, protocol: inherited.protocol, key: inherited.key };
   }
+  ui.customPrompt.value = service.customPrompt ?? studyConfig?.customPrompt ?? "";
+  ui.webSearch.checked = (service.webSearch ?? studyConfig?.webSearch) === true;
   ui.address.value = service.address || "";
   ui.model.value = service.model || "";
   if (service.protocol) ui.protocol.value = service.protocol;

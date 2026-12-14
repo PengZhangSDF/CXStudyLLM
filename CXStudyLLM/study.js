@@ -57,7 +57,7 @@
   const chapterLoopInterval = 15;
   const rememberedPanel = await runtime.panelState;
   const getConfig = () => {
-    return Object.assign({ sendImage: false, visionApiKey: "", visionApiUrl: "", visionModel: "", visionProtocol: "chat" }, defaultConfig$1, preferenceDefaults, {
+    return Object.assign({ customPrompt: "", webSearch: false, sendImage: false, visionApiKey: "", visionApiUrl: "", visionModel: "", visionProtocol: "chat" }, defaultConfig$1, preferenceDefaults, {
       autoAudio: storedConfig.autoVideo === true
     }, storedConfig);
   }, defaultConfig$1 = { debugger: false, autoAnswer: false, autoVideo: false, autoJump: false, autoSubmit: false, thtoken: "", aiApiUrl: "", aiModel: "", maxTokens: 4096, interval: 5, answerInterval: 5, autoExam: false, thinkingMode: "auto", thinkingLevel: "auto" }, userConfig = [{ name: "base", label: "接口配置", config: [ { name: "thtoken", label: "API Key", type: "input", value: defaultConfig$1.thtoken, desc: "保存在 Edge 扩展存储中，仅随请求发送到所配置的 API 地址" }, { name: "aiApiUrl", label: "API地址", type: "input", value: defaultConfig$1.aiApiUrl, desc: "留空默认 DeepSeek；填完整 .../chat/completions 或只填 .../v1 均可；支持任意厂商/自建/中转站。仅接受 https 地址（localhost / 127.0.0.1 除外）。" }, { name: "aiModel", label: "模型名称", type: "input", value: defaultConfig$1.aiModel, desc: "留空默认 deepseek-v4-flash；填好 API 地址和 Key 后点击「获取模型」拉取模型列表，可下拉选择，也可直接输入模型名" }, { name: "maxTokens", label: "最大输出tokens", type: "number", value: defaultConfig$1.maxTokens, desc: "单次回答允许的最大输出 token，默认 4096。出现 finish_reason=length / 输出被截断时调大（如 8192）；若接口报错提示 max_tokens 超限则调低" }, { name: "thinkingMode", label: "思考模式", type: "select", value: defaultConfig$1.thinkingMode, options: [{ value: "auto", label: "默认（不传）" }, { value: "on", label: "开启" }, { value: "off", label: "关闭" }], desc: "默认不传思考参数。开启/关闭分别发送 thinking.type=enabled/disabled；不同厂商字段可能不同，接口不兼容时请保持默认" }, { name: "thinkingLevel", label: "思考强度", type: "select", value: defaultConfig$1.thinkingLevel, options: [{ value: "auto", label: "默认（不传）" }, { value: "low", label: "低" }, { value: "medium", label: "中" }, { value: "high", label: "高" }], desc: "选择后发送 reasoning_effort（low/medium/high）。部分模型/中转站可能不支持，接口报错时请保持默认" }] }, { name: "chapter", label: "章节配置", config: [{ name: "autoAnswer", label: "自动答题", type: "switch", value: defaultConfig$1.autoAnswer, desc: "开启后，会自动答题" }, { name: "autoVideo", label: "自动视频", type: "switch", value: defaultConfig$1.autoVideo, desc: "开启后，会自动观看视频" }, { name: "autoJump", label: "自动切换", type: "switch", value: defaultConfig$1.autoVideo, desc: "开启后，会自动切换章节" }, { name: "autoSubmit", label: "自动提交", type: "switch", value: defaultConfig$1.autoSubmit, desc: "开启后，会自动提交答案" }, { name: "answerInterval", label: "答题间隔(秒)", type: "number", value: defaultConfig$1.answerInterval, desc: "每道题发送 AI 请求前的等待秒数，默认 5 秒；建议不低于 3 秒，避免接口限流" }] }, { name: "exam", label: "考试配置", config: [{ name: "autoExam", label: "考试自动切换", type: "switch", value: defaultConfig$1.autoExam, desc: "开启后，考试会自动切换" }] }], useformStore = pinia$1.defineStore({ id: "formstore", state: () => ({ forminput: getConfig(), dialogV: false, activeName: "base" }), actions: { async saveConfig(forminput) {
@@ -65,6 +65,10 @@
     storedConfig = JSON.parse(JSON.stringify(forminput));
   } } });
   userConfig[0].config.push(
+    { name: "customPrompt", label: "自定义提示词", type: "input", inputType: "textarea",
+      desc: "可补充学科背景、解题思路或参考资料。补充内容放在题型格式要求之前，回答必须遵循规定格式。" },
+    { name: "webSearch", label: "联网搜索", type: "switch",
+      desc: "允许模型按需搜索。文字和图片答题将使用当前服务的 Responses 接口，需支持 web_search，可能产生额外费用。" },
     { name: "sendImage", label: "发送图片", type: "switch", desc: "开启后将完整题目截图发送到图片 API 地址。" },
     { name: "visionApiUrl", label: "图片 API 地址", type: "input", desc: "发送图片开启且图片地址和密钥都留空时，复用文本接口。可填 /v1 或完整的 /chat/completions、/responses 地址。" },
     { name: "visionModel", label: "图片模型名称", type: "input", desc: "留空使用 " + CxVision.defaultModel + "。请选择端点中支持图片输入的模型。" },
@@ -118,10 +122,11 @@
   //   页面脚本可经 _p.state.value.formstore.forminput.thtoken 读取 API Key。
   let askStoreRef = null;
 
-  // 同时兼容完整接口地址（.../chat/completions）与 base 地址（.../v1）
-  const apiBase = (apiUrl) => (apiUrl || DEFAULT_API_URL).trim().replace(/\/+$/, "").replace(/\/(?:chat\/completions|models)$/i, ""),
-    chatUrl = (apiUrl) => apiBase(apiUrl) + "/chat/completions",
-    modelsUrl = (apiUrl) => apiBase(apiUrl) + "/models";
+  // 文本与图片接口共用地址解析，保留端点查询参数。
+  const modelsUrl = (apiUrl) => {
+    try { return CxVision.modelsEndpoint(CxVision.resolveEndpoint(apiUrl?.trim() || DEFAULT_API_URL).url); }
+    catch { return ""; }
+  };
 
   /**
    * 校验即将携带 API Key 发出的请求地址。
@@ -129,7 +134,7 @@
    * 仅允许 https 协议；localhost / 127.0.0.1 作为本地部署场景额外允许 http。
    * 无法解析的地址（如输入到一半的域名、缺少协议头）一律拒绝，避免 Key 被发往非预期主机或明文传输。
    *
-   * @param {string} url 完整请求地址（已经过 chatUrl / modelsUrl 拼接）
+   * @param {string} url 完整请求地址（已经解析的请求地址）
    * @returns {string|null} 合法时原样返回 url，不合法时返回 null
    * @example
    * safeUrl("https://api.deepseek.com/v1/models"); // => 原样返回
@@ -227,8 +232,10 @@
         visionState.testing = true;
         try {
           const sample = CxVision.testImage();
-          const result = await new ServerApi()._callAI(url, key, model, "Read the test image.", CxVision.testPrompt,
-            4, [], { image: sample, visionProtocol: protocol, maxTokens: 4096 });
+          const webSearch = forminput.value.webSearch === true;
+          const endpoint = CxVision.answerEndpoint(url, protocol, webSearch);
+          const result = await new ServerApi()._callAI(endpoint.url, key, model, "Read the test image.", CxVision.testPrompt,
+            4, [], { image: sample, protocol: endpoint.protocol, webSearch, maxTokens: 4096 });
           if (!result.rawAnswer || result.truncated) {
             throw new Error(result.body || result.reason || "模型未返回完整的图片测试结果。");
           }
@@ -263,7 +270,7 @@
     }
   };
 
-  async function testModelConnection(apiUrl, apiKey, model) {
+  async function testModelConnection(apiUrl, apiKey, model, webSearch) {
     if (!apiKey) {
       ElementPlus.ElNotification({ title: "测试连接", message: "请先填写 API Key", type: "warning" });
       return;
@@ -275,7 +282,11 @@
     modelState.testing = true;
     const started = Date.now();
     try {
-      const res = await apiRequest("POST", chatUrl(apiUrl), apiKey, JSON.stringify({ model, stream: false, messages: [{ role: "user", content: "ping" }], max_tokens: 8 }), 25000);
+      const endpoint = CxVision.answerEndpoint(apiUrl?.trim() || DEFAULT_API_URL, "chat", webSearch);
+      const responses = endpoint.protocol === "responses";
+      const payload = responses ? CxVision.responsePayload(model, "请只回答 pong。", "ping", null, webSearch)
+        : { model, stream: false, messages: [{ role: "user", content: "ping" }], max_tokens: 8 };
+      const res = await apiRequest("POST", endpoint.url, apiKey, JSON.stringify(payload), 25000);
       if (res.status !== 200) {
         const reason = res.status === 401 || res.status === 403 ? "API Key 无效或无权限" : "HTTP " + res.status;
         throw new Error(reason + "：" + (res.responseText || "").substring(0, 160));
@@ -286,7 +297,7 @@
       } catch (e) {
         throw new Error("响应不是合法 JSON：" + (res.responseText || "").substring(0, 120));
       }
-      if (!j.choices) throw new Error("响应中没有 choices：" + (res.responseText || "").substring(0, 120));
+      if (responses ? !CxVision.responseText(j) : !j.choices) throw new Error("未获取有效回复，请检查模型和接口协议。");
       ElementPlus.ElNotification({ title: "连接成功", message: model + " 可用，耗时 " + (Date.now() - started) + "ms", type: "success" });
     } catch (e) {
       ElementPlus.ElNotification({ title: "连接失败", message: e.message || String(e), type: "error", duration: 6000 });
@@ -306,7 +317,7 @@
           dialogV.value = false;
         }, () => ElementPlus.ElNotification({ title: "保存失败", message: "无法写入扩展设置。", type: "error" }));
       });
-    }, ...visionModelControls(forminput), userConfig, Setting: setting_default, modelOptions, modelState, loadModels: () => fetchModelList(forminput.value.aiApiUrl, forminput.value.thtoken, false), testModel: () => testModelConnection(forminput.value.aiApiUrl, forminput.value.thtoken, forminput.value.aiModel) };
+    }, ...visionModelControls(forminput), userConfig, Setting: setting_default, modelOptions, modelState, loadModels: () => fetchModelList(forminput.value.aiApiUrl, forminput.value.thtoken, false), testModel: () => testModelConnection(forminput.value.aiApiUrl, forminput.value.thtoken, forminput.value.aiModel, forminput.value.webSearch) };
   } }), _export_sfc = (sfc, props) => {
     const target = sfc.__vccOpts || sfc;
     for (const [key, val] of props)
@@ -320,9 +331,8 @@
       "onUpdate:modelValue": (value) => _ctx.forminput.visionModel = value,
       ids: _ctx.visionOptions, state: _ctx.visionState,
       onLoad: _ctx.loadVisionModels, onTest: _ctx.testVisionImage
-    }, null, 8, ["modelValue", "ids", "state", "onLoad", "onTest"])) : "aiModel" === item1.name ? (vue.openBlock(), vue.createElementBlock("div", { key: 9, style: { display: "flex", gap: "8px", flexWrap: "wrap", width: "100%" } }, [vue.createVNode(_component_el_select, { modelValue: _ctx.forminput[item1.name], "onUpdate:modelValue": ($event) => _ctx.forminput[item1.name] = $event, filterable: "", "allow-create": "", "default-first-option": "", clearable: "", placeholder: "选择或直接输入模型名称", loading: _ctx.modelState.loading, style: { flex: "1 1 220px" } }, { default: vue.withCtx(() => [(vue.openBlock(true), vue.createElementBlock(vue.Fragment, null, vue.renderList(_ctx.modelOptions, (item2) => (vue.openBlock(), vue.createBlock(_component_el_option, { key: item2, label: item2, value: item2 }, null, 8, ["label", "value"]))), 128))]), _: 2 }, 1032, ["modelValue", "loading"]), vue.createVNode(_component_el_button, { size: "small", loading: _ctx.modelState.loading, onClick: () => _ctx.loadModels() }, { default: vue.withCtx(() => [vue.createTextVNode("获取模型")]), _: 1 }), vue.createVNode(_component_el_button, { size: "small", loading: _ctx.modelState.testing, onClick: () => _ctx.testModel() }, { default: vue.withCtx(() => [vue.createTextVNode("测试连接")]), _: 1 })]) ) : "switch" === item1.type ? (vue.openBlock(), vue.createBlock(_component_el_switch, { key: 0, modelValue: _ctx.forminput[item1.name], "onUpdate:modelValue": ($event) => _ctx.forminput[item1.name] = $event }, null, 8, ["modelValue", "onUpdate:modelValue"])) : "input" === item1.type ? (vue.openBlock(), vue.createBlock(_component_el_input, { key: 1, type: item1.inputType || "text", autocomplete: item1.inputType ? "off" : undefined, modelValue: _ctx.forminput[item1.name], "onUpdate:modelValue": ($event) => _ctx.forminput[item1.name] = $event }, null, 8, ["modelValue", "onUpdate:modelValue"])) : "number" === item1.type ? (vue.openBlock(), vue.createBlock(_component_el_input_number, { key: 2, modelValue: _ctx.forminput[item1.name], "onUpdate:modelValue": ($event) => _ctx.forminput[item1.name] = $event }, null, 8, ["modelValue", "onUpdate:modelValue"])) : "select" === item1.type ? (vue.openBlock(), vue.createBlock(_component_el_select, { key: 3, modelValue: _ctx.forminput[item1.name], "onUpdate:modelValue": ($event) => _ctx.forminput[item1.name] = $event, placeholder: "请选择" }, { default: vue.withCtx(() => [(vue.openBlock(true), vue.createElementBlock(vue.Fragment, null, vue.renderList(item1.options, (item2) => (vue.openBlock(), vue.createBlock(_component_el_option, { key: item2.value, label: item2.label, value: item2.value }, null, 8, ["label", "value"]))), 128))]), _: 2 }, 1032, ["modelValue", "onUpdate:modelValue"])) : "checkbox" === item1.type ? (vue.openBlock(), vue.createBlock(_component_el_checkbox_group, { key: 4, modelValue: _ctx.forminput[item1.name], "onUpdate:modelValue": ($event) => _ctx.forminput[item1.name] = $event }, { default: vue.withCtx(() => [(vue.openBlock(true), vue.createElementBlock(vue.Fragment, null, vue.renderList(item1.options, (item2) => (vue.openBlock(), vue.createBlock(_component_el_checkbox, { key: item2.value, label: item2.value, name: item2.value }, { default: vue.withCtx(() => [vue.createTextVNode(vue.toDisplayString(item2.label), 1)]), _: 2 }, 1032, ["label", "name"]))), 128))]), _: 2 }, 1032, ["modelValue", "onUpdate:modelValue"])) : vue.createCommentVNode("", true)]), _: 2 }, 1032, ["content"])]), _: 2 }, 1032, ["label", "prop"]))), 256))]), _: 2 }, 1032, ["label", "name"]))), 128))]), _: 1 }, 8, ["modelValue"])]), _: 1 }, 8, ["rules", "model"])]), _: 1 }, 8, ["modelValue"])], 64);
+    }, null, 8, ["modelValue", "ids", "state", "onLoad", "onTest"])) : "aiModel" === item1.name ? (vue.openBlock(), vue.createElementBlock("div", { key: 9, style: { display: "flex", gap: "8px", flexWrap: "wrap", width: "100%" } }, [vue.createVNode(_component_el_select, { modelValue: _ctx.forminput[item1.name], "onUpdate:modelValue": ($event) => _ctx.forminput[item1.name] = $event, filterable: "", "allow-create": "", "default-first-option": "", clearable: "", placeholder: "选择或直接输入模型名称", loading: _ctx.modelState.loading, style: { flex: "1 1 220px" } }, { default: vue.withCtx(() => [(vue.openBlock(true), vue.createElementBlock(vue.Fragment, null, vue.renderList(_ctx.modelOptions, (item2) => (vue.openBlock(), vue.createBlock(_component_el_option, { key: item2, label: item2, value: item2 }, null, 8, ["label", "value"]))), 128))]), _: 2 }, 1032, ["modelValue", "loading"]), vue.createVNode(_component_el_button, { size: "small", loading: _ctx.modelState.loading, onClick: () => _ctx.loadModels() }, { default: vue.withCtx(() => [vue.createTextVNode("获取模型")]), _: 1 }), vue.createVNode(_component_el_button, { size: "small", loading: _ctx.modelState.testing, onClick: () => _ctx.testModel() }, { default: vue.withCtx(() => [vue.createTextVNode("测试连接")]), _: 1 })]) ) : "switch" === item1.type ? (vue.openBlock(), vue.createBlock(_component_el_switch, { key: 0, modelValue: _ctx.forminput[item1.name], "onUpdate:modelValue": ($event) => _ctx.forminput[item1.name] = $event }, null, 8, ["modelValue", "onUpdate:modelValue"])) : "input" === item1.type ? (vue.openBlock(), vue.createBlock(_component_el_input, { key: 1, type: item1.inputType || "text", rows: item1.inputType === "textarea" ? 4 : undefined, autocomplete: item1.inputType ? "off" : undefined, modelValue: _ctx.forminput[item1.name], "onUpdate:modelValue": ($event) => _ctx.forminput[item1.name] = $event }, null, 8, ["modelValue", "onUpdate:modelValue"])) : "number" === item1.type ? (vue.openBlock(), vue.createBlock(_component_el_input_number, { key: 2, modelValue: _ctx.forminput[item1.name], "onUpdate:modelValue": ($event) => _ctx.forminput[item1.name] = $event }, null, 8, ["modelValue", "onUpdate:modelValue"])) : "select" === item1.type ? (vue.openBlock(), vue.createBlock(_component_el_select, { key: 3, modelValue: _ctx.forminput[item1.name], "onUpdate:modelValue": ($event) => _ctx.forminput[item1.name] = $event, placeholder: "请选择" }, { default: vue.withCtx(() => [(vue.openBlock(true), vue.createElementBlock(vue.Fragment, null, vue.renderList(item1.options, (item2) => (vue.openBlock(), vue.createBlock(_component_el_option, { key: item2.value, label: item2.label, value: item2.value }, null, 8, ["label", "value"]))), 128))]), _: 2 }, 1032, ["modelValue", "onUpdate:modelValue"])) : "checkbox" === item1.type ? (vue.openBlock(), vue.createBlock(_component_el_checkbox_group, { key: 4, modelValue: _ctx.forminput[item1.name], "onUpdate:modelValue": ($event) => _ctx.forminput[item1.name] = $event }, { default: vue.withCtx(() => [(vue.openBlock(true), vue.createElementBlock(vue.Fragment, null, vue.renderList(item1.options, (item2) => (vue.openBlock(), vue.createBlock(_component_el_checkbox, { key: item2.value, label: item2.value, name: item2.value }, { default: vue.withCtx(() => [vue.createTextVNode(vue.toDisplayString(item2.label), 1)]), _: 2 }, 1032, ["label", "name"]))), 128))]), _: 2 }, 1032, ["modelValue", "onUpdate:modelValue"])) : vue.createCommentVNode("", true)]), _: 2 }, 1032, ["content"])]), _: 2 }, 1032, ["label", "prop"]))), 256))]), _: 2 }, 1032, ["label", "name"]))), 128))]), _: 1 }, 8, ["modelValue"])]), _: 1 }, 8, ["rules", "model"])]), _: 1 }, 8, ["modelValue"])], 64);
   }], ["__scopeId", "data-v-6ed29f7f"]]);
-  let defaultConfig = getConfig();
   const videoQuizHeadingSelector = ".tkItem_title, .ans-videoquiz-title";
   const questionHeading = (root) => root.querySelector(".mark_name, .fontLabel");
 
@@ -438,18 +448,21 @@
     async getAnswer(questionData, questionRoot, isCurrent) { return this.getAIAnswer(questionData, questionRoot, isCurrent); }
 
     async getAIAnswer(questionData, questionRoot, isCurrent) {
-      defaultConfig = getConfig(); // 每次都重新读取最新配置（用户可能已更新 API Key）
+      const defaultConfig = getConfig();
       const imageMode = defaultConfig.sendImage === true;
       const textKey = defaultConfig.thtoken || "";
-      const textApiUrl = chatUrl(defaultConfig.aiApiUrl);
+      const webSearch = defaultConfig.webSearch === true;
+      const enforceFormat = webSearch || !!defaultConfig.customPrompt?.trim();
       const visionKey = String(defaultConfig.visionApiKey || "").trim();
       let visionEndpoint;
       let endpointError;
-      if (imageMode) {
-        try { visionEndpoint = CxVision.studyService(defaultConfig, String(defaultConfig.aiApiUrl || "").trim() || DEFAULT_API_URL); }
-        catch (error) { endpointError = error; }
-      }
-      const apiUrl = imageMode ? visionEndpoint?.url || "" : textApiUrl;
+      let endpoint;
+      try {
+        const address = String(defaultConfig.aiApiUrl || "").trim() || DEFAULT_API_URL;
+        if (imageMode) visionEndpoint = CxVision.studyService(defaultConfig, address);
+        endpoint = CxVision.answerEndpoint(visionEndpoint?.url || address, visionEndpoint?.protocol, webSearch);
+      } catch (error) { endpointError = error; }
+      const apiUrl = endpoint?.url || "";
       const apiKey = imageMode ? visionEndpoint?.key : textKey;
       // AI 请求超时（毫秒）：推理模型 / 长答案经常超过 45s，放宽到 90s，减少“等不到答案就被跳过”。
       // ⚠️ 必须与 _callAI 的 timeout 保持一致，故抽成常量，避免两处硬编码漂移。
@@ -473,8 +486,8 @@
       });
       vue.reactive(questionData).requestInfo = requestInfo;
       if (endpointError) {
-        requestInfo.phase = "图片 API 地址无效，请检查接口配置";
-        panelLog("[图片答题] " + requestInfo.phase, "error");
+        requestInfo.phase = (imageMode ? "图片" : "文本") + " API 地址无效，请检查接口配置";
+        panelLog("[AI失败] " + requestInfo.phase, "error");
         return { form: "AI", answer: "", num: "", usenum: "" };
       }
       const optionsText = options.length > 0
@@ -495,27 +508,27 @@
       let userPrompt = q;
       switch (type) {
         case 0:
-          sysPrompt = CORE_ROLE + "请通读题干与全部选项，特别留意否定词（不、不属于、不正确、除了）、限定条件、数字与单位，逐一排除不符合题意的选项，选出唯一最正确答案；若多个选项看似合理，取与题干限定最吻合、表述最完整的一个。" + OUT_LETTER + "只输出该选项的一个大写字母（如 A）。" + NO_GIVEUP;
+          sysPrompt = "请通读题干与全部选项，特别留意否定词（不、不属于、不正确、除了）、限定条件、数字与单位，逐一排除不符合题意的选项，选出唯一最正确答案；若多个选项看似合理，取与题干限定最吻合、表述最完整的一个。" + OUT_LETTER + "只输出该选项的一个大写字母（如 A）。" + NO_GIVEUP;
           userPrompt = optionsText ? `${q}\n\n选项：\n${optionsText}\n\n请只输出唯一正确选项的字母。` : q;
           break;
         case 1:
-          sysPrompt = CORE_ROLE + "请通读题干与全部选项，特别留意否定词（不、不属于、不正确、除了）、限定条件与并列关系，选出所有符合题意的正确选项（可能有一项或多项）。" + OUT_LETTER + "只输出正确选项的大写字母并按字母顺序连写（如 ABD），不要包含任何错误选项的字母。" + NO_GIVEUP;
+          sysPrompt = "请通读题干与全部选项，特别留意否定词（不、不属于、不正确、除了）、限定条件与并列关系，选出所有符合题意的正确选项（可能有一项或多项）。" + OUT_LETTER + "只输出正确选项的大写字母并按字母顺序连写（如 ABD），不要包含任何错误选项的字母。" + NO_GIVEUP;
           userPrompt = optionsText ? `${q}\n\n选项：\n${optionsText}\n\n请只输出所有正确选项的字母（按顺序连写）。` : q;
           break;
         case 2:
-          sysPrompt = CORE_ROLE + "请按题干中空格出现的先后顺序，为每个空给出简洁答案，使用学科标准术语、专有名词或教材原文表述，保持答案原文的大小写、数字、上下标、符号与单位（如 mol/L、E=mc²、CO₂）原样不变，不要扩写、改写或补充解释。只有一个空时只输出该答案；有多个空时按顺序用 # 分隔（如 答案一#答案二），答案内容中不得再出现 # 符号。不要输出“第1空”等编号、引号或任何解释性文字。" + NO_GIVEUP;
+          sysPrompt = "请按题干中空格出现的先后顺序，为每个空给出简洁答案，使用学科标准术语、专有名词或教材原文表述，保持答案原文的大小写、数字、上下标、符号与单位（如 mol/L、E=mc²、CO₂）原样不变，不要扩写、改写或补充解释。只有一个空时只输出该答案；有多个空时按顺序用 # 分隔（如 答案一#答案二），答案内容中不得再出现 # 符号。不要输出“第1空”等编号、引号或任何解释性文字。" + NO_GIVEUP;
           userPrompt = `${q}\n\n请按空格顺序输出填空答案，多个空用 # 分隔。`;
           break;
         case 3:
-          sysPrompt = CORE_ROLE + "请判断题干陈述是否成立，注意绝对化表述（一定、都、必须、只能）、否定词与限定条件，只要有一处与教材表述不符即判为错误。先在内部完成推理，最终只输出两个字：「正确」或「错误」，不得输出其他任何字符（包括 True/False、对/错、符号）。" + NO_GIVEUP;
+          sysPrompt = "请判断题干陈述是否成立，注意绝对化表述（一定、都、必须、只能）、否定词与限定条件，只要有一处与教材表述不符即判为错误。先在内部完成推理，最终只输出两个字：「正确」或「错误」，不得输出其他任何字符（包括 True/False、对/错、符号）。" + NO_GIVEUP;
           userPrompt = `${q}\n\n请判断该说法是否正确，只回答「正确」或「错误」。`;
           break;
         case 4: case 5: case 6: case 7:
-          sysPrompt = CORE_ROLE + "请先明确题目考查的核心概念或结论，再给出必要的关键依据或步骤，语言精炼、术语规范准确，控制在200字以内；需要分条时以「1. 2. 3.」开头。输出为纯文本，保留正常的中文标点和答案中的必要符号，禁止使用 Markdown 标记（**加粗**、# 标题、- 列表、* 斜体、`代码`），不要输出与题目无关的说明。" + NO_GIVEUP;
+          sysPrompt = "请先明确题目考查的核心概念或结论，再给出必要的关键依据或步骤，语言精炼、术语规范准确，控制在200字以内；需要分条时以「1. 2. 3.」开头。输出为纯文本，保留正常的中文标点和答案中的必要符号，禁止使用 Markdown 标记（**加粗**、# 标题、- 列表、* 斜体、`代码`），不要输出与题目无关的说明。" + NO_GIVEUP;
           userPrompt = `${q}\n\n请简要作答（200字以内，纯文本，不要任何格式标记）。`;
           break;
         default:
-          sysPrompt = CORE_ROLE + "请简洁准确地作答，保留答案中的必要符号与标点，不要输出与题目无关的说明。" + NO_GIVEUP;
+          sysPrompt = "请简洁准确地作答，保留答案中的必要符号与标点，不要输出与题目无关的说明。" + NO_GIVEUP;
       }
 
       if (!q && !imageMode) {
@@ -551,6 +564,7 @@
       } else if (questionData.videoQuiz || questionData.examReview) {
         sysPrompt = sysPrompt.replace(NO_GIVEUP, "如果题目信息不足或无法确定答案，只输出 UNREADABLE。");
       }
+      sysPrompt = CxVision.answerInstructions(CORE_ROLE, defaultConfig.customPrompt, webSearch, sysPrompt);
       panelLog("[AI发送] 第" + qno + "题(" + typeName + ") → " + model + " | 超时 " + (timeoutMs / 1000) + "s | 最大输出 " + maxTokens + " tokens | 接口 " + hostOf(apiUrl) + " | 内容: " + brief(userPrompt, 1000), "info");
 
       // 重试循环：最多 3 次，指数退避 2/4/6 秒，429 额外等待 10 秒
@@ -571,12 +585,17 @@
         try {
           if (questionIsCurrent && !questionIsCurrent()) return { form: "AI", answer: "", num: "", usenum: "" };
           Object.assign(requestInfo, {
-            phase: "等待 AI 回应", attempt, prompt: redact(userPrompt), response: "",
+            phase: "等待 AI 回应", search: webSearch ? { status: "允许联网搜索", sources: [] } : null, attempt, prompt: redact(userPrompt), response: "",
             screenshot: image?.url || "", elapsed: "", inputTokens: undefined, outputTokens: undefined
           });
           const result = await this._callAI(apiUrl, apiKey, model, sysPrompt, userPrompt, type, options,
-            { timeoutMs, thinkingMode, thinkingLevel, maxTokens, image, visionProtocol: visionEndpoint?.protocol,
-              strictChoices: questionData.videoQuiz || questionData.examReview });
+            { timeoutMs, thinkingMode, thinkingLevel, maxTokens, image, protocol: endpoint.protocol, webSearch,
+              strictChoices: questionData.videoQuiz || questionData.examReview || enforceFormat,
+              enforceFormat, blanks: type === 2 ? questionRoot?.querySelectorAll("textarea").length : 0 });
+          if (result.search) {
+            requestInfo.search = result.search;
+            panelLog("[AI搜索] 第" + qno + "题 · " + result.search.status + " · 来源 " + result.search.sources.length + " 条", "info");
+          }
           Object.assign(requestInfo, {
             phase: "已收到回应", response: redact(result.rawAnswer || result.body),
             elapsed: fmtSec(result.elapsedMs), inputTokens: result.num, outputTokens: result.usenum
@@ -648,44 +667,29 @@
       return new Promise((resolve) => {
         const startedAt = Date.now();
         const elapsed = () => Date.now() - startedAt;
-        // 超时可由调用方经 options.timeoutMs 指定（默认 90s），保证与上层「超时」判定用的是同一个值
-        const { image, visionProtocol, strictChoices } = settings;
-        const responses = image && visionProtocol === "responses";
-        const _timeoutMs = (options && options.timeoutMs) || 90000;
-        const _thinkingMode = (options && options.thinkingMode) || "auto";
-        const _thinkingLevel = (options && options.thinkingLevel) || "auto";
-        const _maxTokens = image ? settings.maxTokens : Math.max(1, parseInt(options && options.maxTokens) || 4096);
-        let payload = {
-          model,
-          stream: false,
-          messages: [{ role: "system", content: sysPrompt }, { role: "user", content: userPrompt }],
-          temperature: 0.1,
-          max_tokens: _maxTokens
-        };
-        // 思考模式：默认不传，避免不兼容的接口直接 400；开启/关闭使用通用 thinking.type
-        if (image) {
-          payload.messages[1].content = [
+        const { image, protocol, strictChoices, webSearch, timeoutMs = 90000, maxTokens, thinkingMode, thinkingLevel } = settings;
+        const responses = protocol === "responses";
+        let payload;
+        if (responses) {
+          payload = CxVision.responsePayload(model, sysPrompt, userPrompt, image?.url, webSearch);
+          payload.max_output_tokens = maxTokens;
+          if (!image && thinkingLevel && thinkingLevel !== "auto") payload.reasoning = { effort: thinkingLevel };
+        } else {
+          const content = image ? [
             { type: "text", text: userPrompt },
             { type: "image_url", image_url: { url: image.url, detail: "high" } }
-          ];
-          delete payload.temperature;
-          if (responses) {
-            payload = { model, instructions: sysPrompt, stream: false, max_output_tokens: _maxTokens,
-              input: [{ role: "user", content: [
-                { type: "input_text", text: userPrompt },
-                { type: "input_image", image_url: image.url, detail: "high" }
-              ] }] };
-          } else if (/^(?:gpt-[56](?:[.\-]|$)|o[134](?:-|$))/i.test(model)) {
-            payload.max_completion_tokens = payload.max_tokens;
-            delete payload.max_tokens;
+          ] : userPrompt;
+          payload = { model, stream: false, messages: [{ role: "system", content: sysPrompt }, { role: "user", content }] };
+          if (/^(?:gpt-[56](?:[.\-]|$)|o[134](?:-|$))/i.test(model)) {
+            payload.max_completion_tokens = maxTokens;
+          } else {
+            payload.max_tokens = maxTokens;
+            if (!image) payload.temperature = 0.1;
           }
-        }
-        if (!image && (_thinkingMode === "on" || _thinkingMode === "off")) {
-          payload.thinking = { type: _thinkingMode === "on" ? "enabled" : "disabled" };
-        }
-        // 思考强度：OpenAI 兼容的 reasoning_effort
-        if (!image && _thinkingLevel !== "auto") {
-          payload.reasoning_effort = _thinkingLevel;
+          if (!image && (thinkingMode === "on" || thinkingMode === "off")) {
+            payload.thinking = { type: thinkingMode === "on" ? "enabled" : "disabled" };
+          }
+          if (!image && thinkingLevel !== "auto") payload.reasoning_effort = thinkingLevel;
         }
         if (!safeUrl(apiUrl)) {
           resolve({ form: "AI", answer: "", num: "", usenum: "", empty: true, noRetry: true, reason: UNSAFE_URL_MSG, elapsedMs: elapsed() });
@@ -698,10 +702,10 @@
           anonymous: true,
           headers: { "Content-Type": "application/json", Authorization: "Bearer " + apiKey },
           data: JSON.stringify(payload),
-          timeout: _timeoutMs, // 默认 90s（由上层传入），给推理模型和长答案留足时间
+          timeout: timeoutMs, // 默认 90s（由上层传入），给推理模型和长答案留足时间
           onload: (res) => {
             const responseText = res.responseText || "";
-            const responsePreview = (size) => image ? responseText.replaceAll(apiKey, "[已隐藏]").slice(0, size) : responseText.slice(0, size);
+            const responsePreview = (size) => responseText.replaceAll(apiKey, "[已隐藏]").slice(0, size);
             console.log("[AI答题] HTTP", res.status, "长度", (res.responseText||"").length);
             if (res.status === 429 || res.status >= 500) {
               resolve({ retry: true, is429: true, reason: "HTTP " + res.status + " 服务器过载", status: res.status, body: responsePreview(300), elapsedMs: elapsed() });
@@ -709,6 +713,11 @@
             }
             if (res.status !== 200) {
               console.error("[AI答题] 错误响应:", res.status, responsePreview(200));
+              if (webSearch && [400, 404, 405, 422].includes(res.status)) {
+                resolve({ form: "AI", answer: "", empty: true, noRetry: true, status: res.status, elapsedMs: elapsed(),
+                  reason: "联网请求失败，请确认服务和模型支持 Responses 的 web_search 工具，或关闭联网搜索。", body: responsePreview(300) });
+                return;
+              }
               // 非429错误直接放弃（如401密钥错误等）
               if (res.status === 401 || res.status === 403 || (image && (res.status === 400 || res.status === 413))) {
                 resolve({ form: "AI", answer: "", num: "", usenum: "", empty: true, noRetry: true, status: res.status, body: responsePreview(300), elapsedMs: elapsed() });
@@ -719,13 +728,24 @@
             }
             try {
               const j = JSON.parse(res.responseText);
+              if (webSearch && (j.error || j.status === "failed" || (!Array.isArray(j.output) && !j.output_text))) {
+                resolve({ form: "AI", answer: "", empty: true, noRetry: true, status: res.status, elapsedMs: elapsed(),
+                  reason: "联网接口未返回有效的 Responses 结果，请检查 web_search 支持情况。", body: responsePreview(200) });
+                return;
+              }
+              const search = webSearch ? CxVision.searchReport(j) : null;
               const choice = j.choices && j.choices[0];
               const finishReason = responses
                 ? (j.status === "incomplete" ? "length" : j.status || "")
                 : choice?.finish_reason || "";
               let ans = (responses ? CxVision.responseText(j) : choice?.message?.content || "").trim();
-              if (image) ans = ans.replaceAll(apiKey, "[已隐藏]");
+              ans = ans.replaceAll(apiKey, "[已隐藏]");
               const rawAns = ans;
+              if (search?.sources.length) {
+                // Keep citation links in the panel, separate from the answer passed to the form.
+                ans = ans.replace(/\(?\[[^\]\n]*\]\((https?:\/\/[^\s)]+)\)\)?/gi, (link, url) =>
+                  search.sources.some((source) => URL.canParse(url) && source.url === new URL(url).href) ? "" : link).trim();
+              }
               // 去除推理模型（DeepSeek-R1 / 思考模式等）残留的思维链标签及其内容，
               // 否则思维链里的英文字母(A/B/C/D)会被误当作选项，导致答案错误或为空
               ans = ans.replace(/[\s\S]*?<\/think>/gi, "").replace(/<\/?(?:think|thinking|reasoning)>/gi, "").trim();
@@ -733,10 +753,10 @@
               let emptyAnswer = !ans;
               const truncated = "length" === finishReason;
               console.log("[AI答题] 原始返回:", ans, "| finish_reason:", finishReason || "(空)");
-              if (truncated) console.warn("[AI答题] finish_reason=length，输出被 max_tokens=" + _maxTokens + " 截断");
+              if (truncated) console.warn("[AI答题] finish_reason=length，输出被 max_tokens=" + maxTokens + " 截断");
               // 诊断：内容为空多为「输出被 max_tokens 截断」或「输出全部消耗在思维链上」，
               //   此时题目会拿不到答案（页面答案模型必然为空），排查先看这一行。
-              if (!ans) console.warn("[AI答题] 返回内容为空（可能输出被 max_tokens=" + _maxTokens + " 截断，或全部消耗在思维链里）→ 本题将无答案可填");
+              if (!ans) console.warn("[AI答题] 返回内容为空（可能输出被 max_tokens=" + maxTokens + " 截断，或全部消耗在思维链里）→ 本题将无答案可填");
               // 选择题：字母 → 选项文本映射（matchAnswer 做文本精确匹配）
               // ★ 1.2.12：字母表按本题**实际选项数**动态生成，不再写死 A-D。
               //   旧版写死 A-D ⇒ 5 个选项的题（思政 / 医学 / 法学习题常见）单选永远选不到 E、
@@ -791,12 +811,23 @@
                 }
               }
               if (type === 2 && ans.includes("#")) ans = ans.split("#");
+              if (settings.enforceFormat && type === 2) {
+                const parts = Array.isArray(ans) ? ans : [ans];
+                if ((settings.blanks && parts.length !== settings.blanks) || parts.some((part) => !part.trim())) {
+                  ans = "";
+                  emptyAnswer = true;
+                }
+              }
+              if (settings.enforceFormat && [4, 5, 6, 7].includes(type) && ([...ans].length > 200 || /```|\*\*/.test(ans))) {
+                ans = "";
+                emptyAnswer = true;
+              }
               const usage = j.usage || {};
               const promptTokens = (responses ? usage.input_tokens : usage.prompt_tokens) || 0;
               const completionTokens = (responses ? usage.output_tokens : usage.completion_tokens) || 0;
               const totalTokens = usage.total_tokens || (promptTokens + completionTokens);
               console.log("[AI答题] Token消耗: 输入", promptTokens, "输出", completionTokens, "合计", totalTokens);
-              resolve({ form: "AI", answer: ans, choiceIndices, num: promptTokens, usenum: completionTokens, totalTokens: totalTokens, empty: emptyAnswer, finishReason: finishReason, truncated: truncated, rawAnswer: rawAns, status: res.status, elapsedMs: elapsed() });
+              resolve({ form: "AI", answer: ans, choiceIndices, search, num: promptTokens, usenum: completionTokens, totalTokens: totalTokens, empty: emptyAnswer, finishReason: finishReason, truncated: truncated, rawAnswer: rawAns, status: res.status, elapsedMs: elapsed() });
             } catch (e) { resolve({ form: "AI", answer: "", num: "", usenum: "", empty: true, status: res.status, body: responsePreview(160), elapsedMs: elapsed() }); }
           },
           // 超时标记：由上层决定是否重试（当前策略为最多额外重试 1 次，避免无限等待）
@@ -2407,7 +2438,7 @@
           dialogV.value = false;
         }, () => ElementPlus.ElNotification({ title: "保存失败", message: "无法写入扩展设置。", type: "error" }));
       });
-    }, ...visionModelControls(forminput), userConfig, Setting: setting_default, modelOptions, modelState, loadModels: () => fetchModelList(forminput.value.aiApiUrl, forminput.value.thtoken, false), testModel: () => testModelConnection(forminput.value.aiApiUrl, forminput.value.thtoken, forminput.value.aiModel) };
+    }, ...visionModelControls(forminput), userConfig, Setting: setting_default, modelOptions, modelState, loadModels: () => fetchModelList(forminput.value.aiApiUrl, forminput.value.thtoken, false), testModel: () => testModelConnection(forminput.value.aiApiUrl, forminput.value.thtoken, forminput.value.aiModel, forminput.value.webSearch) };
   } }), _hoisted_1 = { class: "dialog-footer" }, _hoisted_13 = ["innerHTML"];
   function renderRunBox(store, Button, preferences) {
     const h = vue.h;
@@ -2453,6 +2484,8 @@
             ? h("img", { class: "cx-run-image", src: request.screenshot, alt: "发给 AI 的题干和选项截图" })
             : h("p", request.phase.startsWith("截图失败") ? "本题没有可预览的截图。" : "等待截图…")
         ]) : detail("发送给 AI 的题目", request?.prompt || request?.question || "等待发送…"),
+        request?.search ? h("div", [h("h4", request.search.status), ...request.search.sources.map(({ url, title }) =>
+          h("a", { href: url, target: "_blank", rel: "noopener noreferrer", style: { display: "block", overflowWrap: "anywhere" } }, title))]) : null,
         detail("AI 回应", request?.response || (request?.phase === "等待 AI 回应" ? "正在等待…" : "暂无回应")),
         question.answer ? detail("填入结果", flattenAnswers(question.answer).join(" / ")) : null
       ]) : null
@@ -2514,12 +2547,15 @@
       field?.name, field?.value, heading?.innerHTML,
       ...examOptions(root).map((option) => option.textContent)]);
   }
+  function examControlLabels(control) {
+    // Clickable answer-card list items have a numeric value, and SVG titles can be objects.
+    return [control.innerText, control.value, control.getAttribute("aria-label"), control.getAttribute("title")]
+      .filter((value) => typeof value === "string").map((value) => value.replace(/\s+/g, ""));
+  }
   function examNavigation(label) {
     const selector = '.nextDiv .jb_btn, .prevDiv .jb_btn, button, a, [role="button"], input[type="button"]';
     return [...document.querySelectorAll(selector)].filter((control) =>
-      control.checkVisibility({ checkVisibilityCSS: true }) &&
-      [control.innerText, control.value, control.getAttribute("aria-label"), control.title]
-        .some((text) => text?.replace(/\s+/g, "") === label));
+      control.checkVisibility({ checkVisibilityCSS: true }) && examControlLabels(control).includes(label));
   }
   function enabledExamControl(control) {
     return !control.closest(':disabled, [aria-disabled="true"], [inert], .disabled, .is-disabled');
@@ -2529,38 +2565,46 @@
   }
   const examMarkSelector = 'button, a, [role="button"], input[type="button"], [onclick]';
   function examMarkState(control) {
-    const labels = [control.innerText, control.value, control.getAttribute("aria-label"), control.title]
-      .map((label) => label?.replace(/\s+/g, ""));
+    const labels = examControlLabels(control);
     if (labels.some((label) => ["取消标记", "解除标记", "已标记"].includes(label))) return "marked";
     if (!labels.includes("标记")) return;
     return control.matches('[aria-pressed="true"], [data-marked="true"], .is-marked, .marked') ? "marked" : "available";
   }
-  async function markDisputedExamQuestion(root, isCurrent) {
+  function examMarkControls(root) {
     const roots = examQuestionRoots();
     let scope = root;
     while (scope.parentElement && !roots.some((other) => other !== root && scope.parentElement.contains(other))) {
       scope = scope.parentElement;
     }
-    const controls = () => [...scope.querySelectorAll(examMarkSelector)].filter((control) =>
-      examMarkState(control) && control.checkVisibility({ checkVisibilityCSS: true }));
-    const current = controls();
-    if (current.some((control) => examMarkState(control) === "marked")) return "学习通已标记";
-    const control = current.find(enabledExamControl);
-    if (!control || !isCurrent()) return "未找到可用的学习通标记按钮";
-    control.click();
-    const deadline = Date.now() + 1500;
-    while (isCurrent() && Date.now() < deadline) {
-      if (controls().some((button) => examMarkState(button) === "marked")) return "学习通已标记";
-      await sleepMs(100);
+    return [...scope.querySelectorAll(examMarkSelector)].filter((control) =>
+      typeof control.click === "function" && examMarkState(control) && control.checkVisibility({ checkVisibilityCSS: true }));
+  }
+  function examReviewIdentity(root) {
+    const explicitId = root.getAttribute("data-question-id");
+    if (explicitId) return md5("id:" + explicitId);
+    const { number } = examPosition(root);
+    const field = examTypeField(root);
+    const id = field?.name.match(/^(?:type|answertype)(\d+)$/i)?.[1];
+    if (number) return md5(JSON.stringify([id, number]));
+    const position = document.querySelector("#questionId, #questionid, #questionIndex, #startNum")?.value ||
+      [...new URLSearchParams(location.search)].filter(([name]) => /^(?:questionId|questionIndex|questionNo|startNum)$/i.test(name));
+    return md5(JSON.stringify([id, position, examReviewContent(root)]));
+  }
+  function examReviewContent(root) {
+    const heading = root.querySelector(".mark_name").cloneNode(true);
+    for (const element of heading.querySelectorAll(`${examMarkSelector}, [aria-label], [title], .is-marked, .marked`)) {
+      if (examMarkState(element)) element.remove();
     }
-    return "已点击学习通标记，状态待确认";
+    return md5(JSON.stringify([examTypeField(root)?.value, removeHtml(heading.innerHTML),
+      ...examOptions(root).map((option) => removeHtml(option.innerHTML))]));
   }
   function examPosition(root) {
     const heading = root.querySelector(".mark_name");
     const position = root.getAttribute("data-question-number") || document.querySelector("#questionNo")?.value;
     const count = document.querySelector("#questionCount, #totalQuestionCount")?.value;
+    const headingText = heading?.textContent.trim().replace(/^(?:取消标记|解除标记|已标记)\s*/, "");
     const number = position?.trim().match(/^(?:第\s*)?(\d+)(?=\s*(?:[.．、/题(（]|$))/)?.[1] ||
-      heading?.textContent.trim().match(/^(?:第\s*(\d+)\s*题|(\d+)\s*[.．、]\s*[（(](?:单选|多选|判断|填空|简答))/)?.slice(1).find(Boolean);
+      headingText?.match(/^(?:第\s*(\d+)\s*题|(\d+)\s*[.．、]\s*[（(](?:单选|多选|判断|填空|简答))/)?.slice(1).find(Boolean);
     const total = count || position?.trim().match(/^\d+\s*\/\s*(\d+)/)?.[1];
     return { number: Number(number) || null, total: Number(total) || null };
   }
@@ -2719,45 +2763,141 @@
   }
   async function runExamReview(exam, state, { active, cancelled, checkpoint }) {
     const store = exam.askStore;
-    const current = () => examQuestionRoot();
-    const identity = (root) => md5(examQuestionIdentity(root));
+    const decodedRoots = new WeakSet();
+    const identity = (root) => {
+      if (!decodedRoots.has(root) && root.querySelector(".font-cxsecret")) {
+        decodedRoots.add(root);
+        decode(_unsafeWindow);
+      }
+      return examReviewIdentity(root);
+    };
+    const checked = new Set(state.checked);
     const stop = (message) => { throw new Error(message); };
     const waitUntilRunning = async () => {
       while (active() && !programRunning.value) await sleepMs(120);
       if (!active()) stop("已手动停止检查。");
     };
-    const waitForQuestion = async (previous) => {
+    const waitForQuestion = async (find) => {
       const deadline = Date.now() + 12_000;
       while (active() && Date.now() < deadline) {
-        const root = current();
-        if (root && examTypeField(root)?.value && identity(root) !== previous) return root;
+        const root = find();
+        if (root && examTypeField(root)?.value) return root;
         await sleepMs(120);
       }
       return stop(active() ? "等待考试题目加载超时。" : "已手动停止检查。");
     };
-    const navigate = async (root, control, number) => {
+    const afterQuestion = (key) => waitForQuestion(() => {
+      const root = examQuestionRoot();
+      return root && identity(root) !== key ? root : null;
+    });
+    const isReviewQuestion = (root, { mark, number, content }) => {
+      const actual = examPosition(root).number;
+      return actual ? actual === number : identity(root) === mark || (content && examReviewContent(root) === content);
+    };
+    const findReviewQuestion = (question) => examQuestionRoots().find((root) => isReviewQuestion(root, question));
+    const navigate = async (root, label, number) => {
       await waitUntilRunning();
       const from = identity(root);
       await checkpoint({ ...state, pending: { from, number } });
       await waitUntilRunning();
-      if (!control.isConnected || !enabledExamControl(control) || current() !== root || identity(root) !== from) {
-        return stop("题目或翻题按钮已变化，请重新开始检查。");
-      }
+      const current = examQuestionRoot();
+      const control = examNavigation(label).find(enabledExamControl);
+      if (!current || identity(current) !== from || !control) return stop("题目或翻题按钮已变化，已保留本次检查结果。");
       control.click();
-      const next = await waitForQuestion(from);
+      const next = await afterQuestion(from);
       const actual = examPosition(next).number;
       if (number && actual && number !== actual) return stop("页面切换到了非预期题号，请重新开始检查。");
       return next;
     };
+    const markQuestion = async (marking, result, resume) => {
+      const isMarked = (control) => examMarkState(control) === "marked";
+      const controls = () => {
+        const current = findReviewQuestion(marking);
+        return current ? examMarkControls(current) : [];
+      };
+      if (!resume) {
+        const available = controls();
+        if (available.some(isMarked)) return "学习通已标记";
+        if (!available.some(enabledExamControl)) return "未找到可用的学习通标记按钮";
+        // Saving before the click lets a native page reload resume without toggling the flag twice.
+        result.mark = "学习通标记状态待确认";
+        await checkpoint({ ...state, pending: marking });
+        await waitUntilRunning();
+        const refreshed = controls();
+        if (refreshed.some(isMarked)) return "学习通已标记";
+        const button = refreshed.find(enabledExamControl);
+        if (!button) return "未找到可用的学习通标记按钮";
+        button.click();
+        await sleepMs(120);
+      }
+      const deadline = Date.now() + 1500;
+      while (active() && Date.now() < deadline) {
+        if (controls().some(isMarked)) return "学习通已标记";
+        const current = examQuestionRoot();
+        if (current && examPosition(current).number === marking.number + 1) break;
+        await sleepMs(100);
+      }
+      return result.mark;
+    };
+    const recordMark = async (marking, result, resume = false) => {
+      try {
+        result.mark = await markQuestion(marking, result, resume);
+      } catch (error) {
+        if (!active()) throw error;
+        result.mark = "学习通标记未确认，" + (error?.message || "操作失败");
+      }
+      await waitUntilRunning();
+      store.log("第 " + result.number + " 题有争议，" + result.mark + "。", "info");
+    };
+    const nextAfterMark = async (marking, total) => {
+      const expected = marking.number + 1;
+      let hasNext = total >= expected || marking.hasNext;
+      let clicks = 0;
+      let retryAt = 0;
+      let waiting = false;
+      const started = Date.now();
+      // The native flag can replace the question, disable navigation or advance on its own.
+      for (;;) {
+        await waitUntilRunning();
+        const current = examQuestionRoot();
+        const ready = current && examTypeField(current)?.value;
+        const number = ready && examPosition(current).number;
+        const same = ready && isReviewQuestion(current, marking);
+        if (number === expected || (ready && !number && !same && !checked.has(identity(current)))) return current;
+        const buttons = examNavigation("下一题");
+        hasNext ||= buttons.length > 0;
+        if (!hasNext && same && Date.now() - started > 2500) return null;
+        if (same && clicks < 2 && Date.now() >= retryAt && buttons.some(enabledExamControl)) {
+          await checkpoint({ ...state, pending: { from: identity(current), number: expected, afterMark: marking } });
+          await waitUntilRunning();
+          const refreshed = examQuestionRoot();
+          const button = examNextControl();
+          if (button && refreshed && isReviewQuestion(refreshed, marking)) {
+            button.click();
+            clicks++;
+            retryAt = Date.now() + 12_000;
+          }
+        }
+        if (!waiting && Date.now() - started > 3000) {
+          store.log("第 " + marking.number + " 题争议已记录，正在等待第 " + expected + " 题加载。可手动切换到该题继续检查。", "info");
+          waiting = true;
+        }
+        await sleepMs(waiting ? 350 : 120);
+      }
+    };
     const check = async (root, number) => {
       await waitUntilRunning();
-      if (root.querySelector(".font-cxsecret")) decode(_unsafeWindow);
       const key = identity(root);
       const isCurrent = () => active() && examQuestionRoots().includes(root) && identity(root) === key;
+      const record = (result) => {
+        checked.add(key);
+        state.checked.push(key);
+        state.rows.push(result);
+      };
       const question = getQuestion("3", root);
       if (!question) {
-        state.rows.push({ number, status: "unverified", reason: "无法识别题型" });
-        return;
+        record({ number, status: "unverified", reason: "无法识别题型" });
+        return null;
       }
       const isObjective = ["0", "1", "3"].includes(question.type);
       const original = isObjective ? examChoiceAnswer(root, question) : examWrittenText(root);
@@ -2777,20 +2917,31 @@
       }
       if (!isCurrent()) return stop("检查期间题目已切换，请重新开始检查。");
       const result = examReviewResult(root, question, responses, original, number);
-      if (result.status === "disputed") result.mark = await markDisputedExamQuestion(root, isCurrent);
-      state.rows.push(result);
-      await waitUntilRunning();
-      if (!isCurrent()) return stop("检查期间题目已切换，请重新开始检查。");
+      record(result);
+      if (result.status !== "disputed") return null;
+      const marking = { mark: key, number, total: examPosition(root).total, content: examReviewContent(root),
+        hasNext: examNavigation("下一题").length > 0 };
+      await recordMark(marking, result);
+      return marking;
     };
-    let root = await waitForQuestion(state.pending?.from);
+    const pending = state.pending;
+    delete state.pending;
+    let marking = pending?.mark ? pending : pending?.afterMark || null;
+    if (pending?.mark) await recordMark(marking, state.rows.at(-1), true);
+    let root = await afterQuestion(marking ? undefined : pending?.from);
     const position = examPosition(root);
-    if (state.pending?.number && position.number && state.pending.number !== position.number) {
+    if (!marking && pending?.number && position.number && pending.number !== position.number) {
       return stop("页面切换到了非预期题号，请重新开始检查。");
     }
-    delete state.pending;
     const roots = examQuestionRoots();
     if (roots.length > 1 && !examNavigation("上一题").length && !examNavigation("下一题").length) {
-      for (const [index, question] of roots.entries()) await check(question, examPosition(question).number || index + 1);
+      state.rewind = false;
+      const reviewed = new Set(state.rows.map(({ number }) => number));
+      const questions = roots.map((question, index) => ({ mark: identity(question), number: examPosition(question).number || index + 1,
+        content: examReviewContent(question) }));
+      for (const question of questions) {
+        if (!reviewed.has(question.number)) await check(await waitForQuestion(() => findReviewQuestion(question)), question.number);
+      }
       return;
     }
     const rewound = new Set(state.rewound);
@@ -2808,25 +2959,31 @@
       rewound.add(key);
       state.rewound.push(key);
       store.log("正在返回第一题。", "info");
-      root = await navigate(root, first || previous, first ? 1 : number && number - 1);
+      root = await navigate(root, first ? "第一题" : "上一题", first ? 1 : number && number - 1);
     }
     state.rewind = false;
-    const checked = new Set(state.checked);
-    while (active()) {
-      const key = identity(root);
+    while (root) {
+      await waitUntilRunning();
       const { number, total } = examPosition(root);
-      const expected = state.rows.length + 1;
-      if (checked.has(key) || (number && number !== expected)) return stop("题目顺序异常，请重新开始检查。");
-      await check(root, number || expected);
-      checked.add(key);
-      state.checked.push(key);
-      const next = examNextControl();
-      if (total && expected === total) break;
-      if (!next) {
-        if ((total && expected < total) || examNavigation("下一题").length) return stop("下一题暂不可用，已保留本次检查结果。");
+      if (!marking) {
+        const expected = state.rows.length + 1;
+        if (checked.has(identity(root)) || (number && number !== expected)) return stop("题目顺序异常，请重新开始检查。");
+        marking = await check(root, number || expected);
+      }
+      const { number: checkedNumber } = state.rows.at(-1);
+      const questionCount = marking?.total || total;
+      if (questionCount && checkedNumber === questionCount) break;
+      if (marking) {
+        root = await nextAfterMark(marking, questionCount);
+        marking = null;
+      } else if (examNextControl()) {
+        root = await navigate(root, "下一题", checkedNumber + 1);
+      } else {
+        if ((questionCount && checkedNumber < questionCount) || examNavigation("下一题").length) {
+          return stop("下一题暂不可用，已保留本次检查结果。");
+        }
         break;
       }
-      root = await navigate(root, next, expected + 1);
     }
   }
   const chapterPaths = new Set(["/mycourse/studentstudy", "/mooc-ans/mycourse/studentstudy", "/mooc2-ans/mycourse/studentstudy"]);
@@ -2969,7 +3126,7 @@
       "onUpdate:modelValue": (value) => _ctx.forminput.visionModel = value,
       ids: _ctx.visionOptions, state: _ctx.visionState,
       onLoad: _ctx.loadVisionModels, onTest: _ctx.testVisionImage
-    }, null, 8, ["modelValue", "ids", "state", "onLoad", "onTest"])) : "aiModel" === item1.name ? (vue.openBlock(), vue.createElementBlock("div", { key: 9, style: { display: "flex", gap: "8px", flexWrap: "wrap", width: "100%" } }, [vue.createVNode(_component_el_select, { modelValue: _ctx.forminput[item1.name], "onUpdate:modelValue": ($event) => _ctx.forminput[item1.name] = $event, filterable: "", "allow-create": "", "default-first-option": "", clearable: "", placeholder: "选择或直接输入模型名称", loading: _ctx.modelState.loading, style: { flex: "1 1 220px" } }, { default: vue.withCtx(() => [(vue.openBlock(true), vue.createElementBlock(vue.Fragment, null, vue.renderList(_ctx.modelOptions, (item2) => (vue.openBlock(), vue.createBlock(_component_el_option, { key: item2, label: item2, value: item2 }, null, 8, ["label", "value"]))), 128))]), _: 2 }, 1032, ["modelValue", "loading"]), vue.createVNode(_component_el_button, { size: "small", loading: _ctx.modelState.loading, onClick: () => _ctx.loadModels() }, { default: vue.withCtx(() => [vue.createTextVNode("获取模型")]), _: 1 }), vue.createVNode(_component_el_button, { size: "small", loading: _ctx.modelState.testing, onClick: () => _ctx.testModel() }, { default: vue.withCtx(() => [vue.createTextVNode("测试连接")]), _: 1 })]) ) : "switch" === item1.type ? (vue.openBlock(), vue.createBlock(_component_el_switch, { key: 0, modelValue: _ctx.forminput[item1.name], "onUpdate:modelValue": ($event) => _ctx.forminput[item1.name] = $event }, null, 8, ["modelValue", "onUpdate:modelValue"])) : "input" === item1.type ? (vue.openBlock(), vue.createBlock(_component_el_input, { key: 1, type: item1.inputType || "text", autocomplete: item1.inputType ? "off" : undefined, modelValue: _ctx.forminput[item1.name], "onUpdate:modelValue": ($event) => _ctx.forminput[item1.name] = $event }, null, 8, ["modelValue", "onUpdate:modelValue"])) : "number" === item1.type ? (vue.openBlock(), vue.createBlock(_component_el_input_number, { key: 2, modelValue: _ctx.forminput[item1.name], "onUpdate:modelValue": ($event) => _ctx.forminput[item1.name] = $event }, null, 8, ["modelValue", "onUpdate:modelValue"])) : "select" === item1.type ? (vue.openBlock(), vue.createBlock(_component_el_select, { key: 3, modelValue: _ctx.forminput[item1.name], "onUpdate:modelValue": ($event) => _ctx.forminput[item1.name] = $event, placeholder: "请选择" }, { default: vue.withCtx(() => [(vue.openBlock(true), vue.createElementBlock(vue.Fragment, null, vue.renderList(item1.options, (item2) => (vue.openBlock(), vue.createBlock(_component_el_option, { key: item2.value, label: item2.label, value: item2.value }, null, 8, ["label", "value"]))), 128))]), _: 2 }, 1032, ["modelValue", "onUpdate:modelValue"])) : "checkbox" === item1.type ? (vue.openBlock(), vue.createBlock(_component_el_checkbox_group, { key: 4, modelValue: _ctx.forminput[item1.name], "onUpdate:modelValue": ($event) => _ctx.forminput[item1.name] = $event }, { default: vue.withCtx(() => [(vue.openBlock(true), vue.createElementBlock(vue.Fragment, null, vue.renderList(item1.options, (item2) => (vue.openBlock(), vue.createBlock(_component_el_checkbox, { key: item2.value, label: item2.value, name: item2.value }, { default: vue.withCtx(() => [vue.createTextVNode(vue.toDisplayString(item2.label), 1)]), _: 2 }, 1032, ["label", "name"]))), 128))]), _: 2 }, 1032, ["modelValue", "onUpdate:modelValue"])) : vue.createCommentVNode("", true)]), _: 2 }, 1032, ["content"])]), _: 2 }, 1032, ["label", "prop"]))), 256))]), _: 2 }, 1032, ["label", "name"]))), 128))]), _: 1 }, 8, ["modelValue"])]), _: 1 }, 8, ["rules", "model"])]), _: 1 }, 8, ["modelValue"]), (vue.openBlock(), vue.createBlock(vue.Teleport, { to: "body" }, [vue.createVNode(_component_el_button, { id: "zeokdjg", "aria-label": "显示或隐藏运行框", type: "success", plain: "", round: "", icon: _ctx.Aim, onClick: _cache[5] || (_cache[5] = ($event) => _ctx.dialogVisible = !_ctx.dialogVisible) }, { default: vue.withCtx(() => [vue.createTextVNode(vue.toDisplayString("执行任务中" == _ctx.task.name ? "等待任务加载" : "正在完成:" + _ctx.task.name), 1)]), _: 1 }, 8, ["icon"]), vue.createVNode(_component_el_dialog, { modelValue: _ctx.dialogVisible, "onUpdate:modelValue": _cache[8] || (_cache[8] = ($event) => _ctx.dialogVisible = $event), width: _ctx.preferences.panelWidth + "px", title: "学习通AI学习助手", modal: false, "append-to-body": false, "lock-scroll": false, class: "cx-task-dialog", center: "", draggable: "" }, { default: vue.withCtx(() => [vue.createVNode(_component_el_button, { style: { "margin-bottom": "20px" }, type: "primary", onClick: _cache[6] || (_cache[6] = ($event) => _ctx.dialogV = !_ctx.dialogV), plain: "" }, { default: vue.withCtx(() => [vue.createTextVNode("打开配置")]), _: 1 }), vue.createVNode(_component_el_text, { class: "mx-1", size: "large", type: "danger" }, { default: vue.withCtx(() => [vue.createTextVNode("")]), _: 1 }), vue.createVNode(_component_el_tabs, { modelValue: _ctx.askActiveName, "onUpdate:modelValue": _cache[7] || (_cache[7] = ($event) => _ctx.askActiveName = $event), class: "demo-tabs" }, { default: vue.withCtx(() => [vue.createVNode(_component_el_tab_pane, { label: "运行框", name: "first" }, { default: vue.withCtx(() => [vue.createVNode(RunBox, { store: _ctx.askstore, button: _component_el_button, preferences: _ctx.preferences }, null, 8, ["store", "preferences"])]), _: 1 }), vue.createVNode(_component_el_tab_pane, { label: "运行日志", name: "second" }, { default: vue.withCtx(() => [vue.createVNode(LogTools, { level: _ctx.logLevel, onChange: (value) => _ctx.logLevel = value, onExport: _ctx.exportLogs }, null, 8, ["level"]), vue.createVNode(_component_el_scrollbar, { height: "320px" }, { default: vue.withCtx(() => [vue.createVNode(_component_el_row, null, { default: vue.withCtx(() => [vue.createVNode(_component_el_col, { span: 24 }, { default: vue.withCtx(() => [(vue.openBlock(true), vue.createElementBlock(vue.Fragment, null, vue.renderList(_ctx.visibleLogs, (item, index) => (vue.openBlock(), vue.createElementBlock("p", { key: index, class: "cx_log" }, [vue.createVNode(_component_el_text, { size: "small", type: "info", class: "mx-1" }, { default: vue.withCtx(() => [vue.createTextVNode(vue.toDisplayString(item.time), 1)]), _: 2 }, 1024), vue.createVNode(_component_el_text, { class: "mx-1", type: "info" == item.type ? "" : item.type }, { default: vue.withCtx(() => [vue.createTextVNode(vue.toDisplayString(" " + item.msg), 1)]), _: 2 }, 1032, ["type"])]))), 128))]), _: 1 })]), _: 1 })]), _: 1 })]), _: 1 }), vue.createVNode(_component_el_tab_pane, { label: "声明", name: "msg" }, { default: vue.withCtx(() => [vue.createVNode(_component_el_card, { shadow: "hover" }, { default: vue.withCtx(() => [vue.createElementVNode("div", { innerHTML: _ctx.msg }, null, 8, _hoisted_13)]), _: 1 })]), _: 1 })]), _: 1 }, 8, ["modelValue"]), vue.createElementVNode("p", null, [_ctx.task.status ? (vue.openBlock(), vue.createBlock(_component_el_tag, { key: 0 }, { default: vue.withCtx(() => [vue.createTextVNode(vue.toDisplayString(_ctx.task.status), 1)]), _: 1 })) : vue.createCommentVNode("", true)])]), _: 1 }, 8, ["modelValue", "width"])]))], 64);
+    }, null, 8, ["modelValue", "ids", "state", "onLoad", "onTest"])) : "aiModel" === item1.name ? (vue.openBlock(), vue.createElementBlock("div", { key: 9, style: { display: "flex", gap: "8px", flexWrap: "wrap", width: "100%" } }, [vue.createVNode(_component_el_select, { modelValue: _ctx.forminput[item1.name], "onUpdate:modelValue": ($event) => _ctx.forminput[item1.name] = $event, filterable: "", "allow-create": "", "default-first-option": "", clearable: "", placeholder: "选择或直接输入模型名称", loading: _ctx.modelState.loading, style: { flex: "1 1 220px" } }, { default: vue.withCtx(() => [(vue.openBlock(true), vue.createElementBlock(vue.Fragment, null, vue.renderList(_ctx.modelOptions, (item2) => (vue.openBlock(), vue.createBlock(_component_el_option, { key: item2, label: item2, value: item2 }, null, 8, ["label", "value"]))), 128))]), _: 2 }, 1032, ["modelValue", "loading"]), vue.createVNode(_component_el_button, { size: "small", loading: _ctx.modelState.loading, onClick: () => _ctx.loadModels() }, { default: vue.withCtx(() => [vue.createTextVNode("获取模型")]), _: 1 }), vue.createVNode(_component_el_button, { size: "small", loading: _ctx.modelState.testing, onClick: () => _ctx.testModel() }, { default: vue.withCtx(() => [vue.createTextVNode("测试连接")]), _: 1 })]) ) : "switch" === item1.type ? (vue.openBlock(), vue.createBlock(_component_el_switch, { key: 0, modelValue: _ctx.forminput[item1.name], "onUpdate:modelValue": ($event) => _ctx.forminput[item1.name] = $event }, null, 8, ["modelValue", "onUpdate:modelValue"])) : "input" === item1.type ? (vue.openBlock(), vue.createBlock(_component_el_input, { key: 1, type: item1.inputType || "text", rows: item1.inputType === "textarea" ? 4 : undefined, autocomplete: item1.inputType ? "off" : undefined, modelValue: _ctx.forminput[item1.name], "onUpdate:modelValue": ($event) => _ctx.forminput[item1.name] = $event }, null, 8, ["modelValue", "onUpdate:modelValue"])) : "number" === item1.type ? (vue.openBlock(), vue.createBlock(_component_el_input_number, { key: 2, modelValue: _ctx.forminput[item1.name], "onUpdate:modelValue": ($event) => _ctx.forminput[item1.name] = $event }, null, 8, ["modelValue", "onUpdate:modelValue"])) : "select" === item1.type ? (vue.openBlock(), vue.createBlock(_component_el_select, { key: 3, modelValue: _ctx.forminput[item1.name], "onUpdate:modelValue": ($event) => _ctx.forminput[item1.name] = $event, placeholder: "请选择" }, { default: vue.withCtx(() => [(vue.openBlock(true), vue.createElementBlock(vue.Fragment, null, vue.renderList(item1.options, (item2) => (vue.openBlock(), vue.createBlock(_component_el_option, { key: item2.value, label: item2.label, value: item2.value }, null, 8, ["label", "value"]))), 128))]), _: 2 }, 1032, ["modelValue", "onUpdate:modelValue"])) : "checkbox" === item1.type ? (vue.openBlock(), vue.createBlock(_component_el_checkbox_group, { key: 4, modelValue: _ctx.forminput[item1.name], "onUpdate:modelValue": ($event) => _ctx.forminput[item1.name] = $event }, { default: vue.withCtx(() => [(vue.openBlock(true), vue.createElementBlock(vue.Fragment, null, vue.renderList(item1.options, (item2) => (vue.openBlock(), vue.createBlock(_component_el_checkbox, { key: item2.value, label: item2.value, name: item2.value }, { default: vue.withCtx(() => [vue.createTextVNode(vue.toDisplayString(item2.label), 1)]), _: 2 }, 1032, ["label", "name"]))), 128))]), _: 2 }, 1032, ["modelValue", "onUpdate:modelValue"])) : vue.createCommentVNode("", true)]), _: 2 }, 1032, ["content"])]), _: 2 }, 1032, ["label", "prop"]))), 256))]), _: 2 }, 1032, ["label", "name"]))), 128))]), _: 1 }, 8, ["modelValue"])]), _: 1 }, 8, ["rules", "model"])]), _: 1 }, 8, ["modelValue"]), (vue.openBlock(), vue.createBlock(vue.Teleport, { to: "body" }, [vue.createVNode(_component_el_button, { id: "zeokdjg", "aria-label": "显示或隐藏运行框", type: "success", plain: "", round: "", icon: _ctx.Aim, onClick: _cache[5] || (_cache[5] = ($event) => _ctx.dialogVisible = !_ctx.dialogVisible) }, { default: vue.withCtx(() => [vue.createTextVNode(vue.toDisplayString("执行任务中" == _ctx.task.name ? "等待任务加载" : "正在完成:" + _ctx.task.name), 1)]), _: 1 }, 8, ["icon"]), vue.createVNode(_component_el_dialog, { modelValue: _ctx.dialogVisible, "onUpdate:modelValue": _cache[8] || (_cache[8] = ($event) => _ctx.dialogVisible = $event), width: _ctx.preferences.panelWidth + "px", title: "学习通AI学习助手", modal: false, "append-to-body": false, "lock-scroll": false, class: "cx-task-dialog", center: "", draggable: "" }, { default: vue.withCtx(() => [vue.createVNode(_component_el_button, { style: { "margin-bottom": "20px" }, type: "primary", onClick: _cache[6] || (_cache[6] = ($event) => _ctx.dialogV = !_ctx.dialogV), plain: "" }, { default: vue.withCtx(() => [vue.createTextVNode("打开配置")]), _: 1 }), vue.createVNode(_component_el_text, { class: "mx-1", size: "large", type: "danger" }, { default: vue.withCtx(() => [vue.createTextVNode("")]), _: 1 }), vue.createVNode(_component_el_tabs, { modelValue: _ctx.askActiveName, "onUpdate:modelValue": _cache[7] || (_cache[7] = ($event) => _ctx.askActiveName = $event), class: "demo-tabs" }, { default: vue.withCtx(() => [vue.createVNode(_component_el_tab_pane, { label: "运行框", name: "first" }, { default: vue.withCtx(() => [vue.createVNode(RunBox, { store: _ctx.askstore, button: _component_el_button, preferences: _ctx.preferences }, null, 8, ["store", "preferences"])]), _: 1 }), vue.createVNode(_component_el_tab_pane, { label: "运行日志", name: "second" }, { default: vue.withCtx(() => [vue.createVNode(LogTools, { level: _ctx.logLevel, onChange: (value) => _ctx.logLevel = value, onExport: _ctx.exportLogs }, null, 8, ["level"]), vue.createVNode(_component_el_scrollbar, { height: "320px" }, { default: vue.withCtx(() => [vue.createVNode(_component_el_row, null, { default: vue.withCtx(() => [vue.createVNode(_component_el_col, { span: 24 }, { default: vue.withCtx(() => [(vue.openBlock(true), vue.createElementBlock(vue.Fragment, null, vue.renderList(_ctx.visibleLogs, (item, index) => (vue.openBlock(), vue.createElementBlock("p", { key: index, class: "cx_log" }, [vue.createVNode(_component_el_text, { size: "small", type: "info", class: "mx-1" }, { default: vue.withCtx(() => [vue.createTextVNode(vue.toDisplayString(item.time), 1)]), _: 2 }, 1024), vue.createVNode(_component_el_text, { class: "mx-1", type: "info" == item.type ? "" : item.type }, { default: vue.withCtx(() => [vue.createTextVNode(vue.toDisplayString(" " + item.msg), 1)]), _: 2 }, 1032, ["type"])]))), 128))]), _: 1 })]), _: 1 })]), _: 1 })]), _: 1 }), vue.createVNode(_component_el_tab_pane, { label: "声明", name: "msg" }, { default: vue.withCtx(() => [vue.createVNode(_component_el_card, { shadow: "hover" }, { default: vue.withCtx(() => [vue.createElementVNode("div", { innerHTML: _ctx.msg }, null, 8, _hoisted_13)]), _: 1 })]), _: 1 })]), _: 1 }, 8, ["modelValue"]), vue.createElementVNode("p", null, [_ctx.task.status ? (vue.openBlock(), vue.createBlock(_component_el_tag, { key: 0 }, { default: vue.withCtx(() => [vue.createTextVNode(vue.toDisplayString(_ctx.task.status), 1)]), _: 1 })) : vue.createCommentVNode("", true)])]), _: 1 }, 8, ["modelValue", "width"])]))], 64);
   }], ["__scopeId", "data-v-c3c6b09f"]]);
   class Cx {
     constructor() {
@@ -4195,9 +4352,9 @@
       cxModel.askStore.log("脚本初始化成功！", "success");
       // 构建标识：用于从 F12 控制台直接确认“当前实际运行的到底是哪一版脚本”，
       // 便于确认当前页面加载的扩展版本。
-      const BUILD_TAG = "2.1.9-exam-review";
+      const BUILD_TAG = "2.2.0-web-search";
       try {
-        console.log("[构建] 学习通AI助手 已加载 | version=2.1.9 build=" + BUILD_TAG + " | 特征: 全帧递归找确认弹层 / 确定性直写答案模型#answer<qid> / 补写链路已修(改读allAnswer并拍平) / 及格线弹窗点取消(不重做) / 自动答题开关已接入(死开关修复) / 关闭自动提交或答案异常→调noSubmit暂存 / 暂存有三态回执(true/false/unknown,不再谎报) / 最大输出tokens可配(默认4096) / finish_reason截断重试 / 思考模式+强度可选 / 判断题精确匹配 / timeout=90s(超时额外重试1次) / 空答案自动重试 / 元数据加@connect*(任意API域名可用) / 模型列表自动获取+手动选择/输入+连接测试 / 选项字母按实际选项数动态生成(5选项不再选不到E) / 考试页无答案不自动跳题 / 作业与考试页也做字体解码 / 提示词按题型拆分(选择只出字母/判断只出两字/填空#分隔)+强制给出答案不留空 / 填空答案自动去首尾空格 / 安全加固(不向页面暴露store/接口返回纯文本防XSS/API地址限https或本地http/关闭自动拉取模型)");
+        console.log("[构建] 学习通AI助手 已加载 | version=2.2.0 build=" + BUILD_TAG + " | 特征: 全帧递归找确认弹层 / 确定性直写答案模型#answer<qid> / 补写链路已修(改读allAnswer并拍平) / 及格线弹窗点取消(不重做) / 自动答题开关已接入(死开关修复) / 关闭自动提交或答案异常→调noSubmit暂存 / 暂存有三态回执(true/false/unknown,不再谎报) / 最大输出tokens可配(默认4096) / finish_reason截断重试 / 思考模式+强度可选 / 判断题精确匹配 / timeout=90s(超时额外重试1次) / 空答案自动重试 / 元数据加@connect*(任意API域名可用) / 模型列表自动获取+手动选择/输入+连接测试 / 选项字母按实际选项数动态生成(5选项不再选不到E) / 考试页无答案不自动跳题 / 作业与考试页也做字体解码 / 提示词按题型拆分(选择只出字母/判断只出两字/填空#分隔)+强制给出答案不留空 / 填空答案自动去首尾空格 / 安全加固(不向页面暴露store/接口返回纯文本防XSS/API地址限https或本地http/关闭自动拉取模型)");
       } catch (e) {}
       // ===== 章节任务调度（支持“手动切章抢占”）=====
       // runningTask  是否有章节任务正在执行
@@ -4581,7 +4738,7 @@
             checkpoint: (value) => runtime.examReview(reviewKey, value)
           });
         } catch (error) {
-          reason = error.message;
+          reason = error?.message || "考试检查中断，已保留本次检查结果。";
         } finally {
           try { await runtime.examReview(reviewKey, null); }
           catch { reason ||= "检查状态清理失败，请刷新页面后重试。"; }
@@ -4591,8 +4748,12 @@
         }
         const report = { rows: state.rows, reason };
         store.reviewReport = report;
-        store.log(reason ? "考试检查已停止。" : "考试检查完毕。", reason ? "info" : "success");
-        showExamReviewReport(report);
+        if (reason) {
+          store.log(reason, "info");
+        } else {
+          store.log("考试检查完毕。", "success");
+          showExamReviewReport(report);
+        }
       };
       const saved = await runtime.examReview(reviewKey).catch(() => null);
       exam.askStore.review = () => {

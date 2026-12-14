@@ -37,17 +37,21 @@
             <input class="service-input" type="text" inputmode="url" id="address" spellcheck="false">
             <label for="model">图片模型名称</label>
             <input class="service-input" type="text" id="model" spellcheck="false">
+            <label for="protocol">请求接口</label>
+            <select id="protocol">
+              <option value="chat">Chat Completions</option>
+              <option value="responses">Responses</option>
+            </select>
             <label for="key">API Key</label>
             <div class="actions">
               <input type="password" id="key" autocomplete="off" spellcheck="false">
               <button id="save-key" type="submit">保存</button>
             </div>
+            <label for="customPrompt">自定义提示词</label>
+            <textarea id="customPrompt" rows="3" placeholder="可补充学科背景或解题思路，回答格式以问题要求为准"></textarea>
+            <label><input type="checkbox" id="webSearch"> 联网搜索</label>
+            <p class="muted">开启后模型可按需搜索，需服务支持 Responses 的 web_search 工具。</p>
           </form>
-          <label for="protocol">请求接口</label>
-          <select id="protocol">
-            <option value="chat">Chat Completions</option>
-            <option value="responses">Responses</option>
-          </select>
           <label for="question">问题</label>
           <textarea id="question" rows="4" maxlength="4000">请根据截图解答题目，用中文说明答案和关键步骤。看不清的内容请指出。</textarea>
           <div class="actions">
@@ -55,6 +59,7 @@
             <button id="test">图片自检</button>
           </div>
           <p id="request-status" role="status"></p>
+          <div id="sources" class="muted"></div>
           <pre id="answer" tabindex="0" hidden></pre>
         </section>
       </div>

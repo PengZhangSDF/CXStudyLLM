@@ -1,18 +1,18 @@
 import "./vision-config.js";
 
-export async function requestImage({ address, protocol, model, key }, prompt, url) {
-  const endpoint = CxVision.resolveEndpoint(address, protocol);
+export async function requestImage({ address, protocol, model, key, customPrompt, webSearch }, prompt, url) {
+  const endpoint = CxVision.answerEndpoint(address, protocol, webSearch);
   const selectedModel = model || CxVision.defaultModel;
   const responses = endpoint.protocol === "responses";
+  const instructions = prompt === CxVision.testPrompt ? "Read the test image and return only the code." : CxVision.answerInstructions("", customPrompt, webSearch,
+    "按照用户问题指定的格式回答。未指定时用中文简要说明答案和关键步骤，看不清的内容请指出。");
   const payload = responses
-    ? { model: selectedModel, input: [{ role: "user", content: [
-      { type: "input_text", text: prompt },
-      { type: "input_image", image_url: url, detail: "high" }
-    ] }] }
+    ? CxVision.responsePayload(selectedModel, instructions, prompt, url, webSearch)
     : { model: selectedModel, messages: [{ role: "user", content: [
       { type: "text", text: prompt },
       { type: "image_url", image_url: { url, detail: "high" } }
     ] }] };
+  if (!responses && customPrompt?.trim()) payload.messages.unshift({ role: "system", content: instructions });
 
   let response;
   try {
@@ -44,7 +44,9 @@ export async function requestImage({ address, protocol, model, key }, prompt, ur
       413: "网关请求体过大，请裁剪或改用较小的截图。",
       429: "网关限流或额度不足。"
     };
-    throw new Error(["HTTP " + response.status, hints[response.status], detail].filter(Boolean).join(" "));
+    const hint = webSearch && [400, 404, 405, 422].includes(response.status)
+      ? "请确认服务和模型支持 Responses 的 web_search 工具，或关闭联网搜索。" : hints[response.status];
+    throw new Error(["HTTP " + response.status, hint, detail].filter(Boolean).join(" "));
   }
   if (result?.error || result?.status === "failed") {
     throw new Error(detail || "网关未能生成回答。");
@@ -62,6 +64,7 @@ export async function requestImage({ address, protocol, model, key }, prompt, ur
   return {
     answer: answer.replaceAll(key, "[已隐藏]").trim(),
     model: String(result.model || selectedModel).replaceAll(key, "[已隐藏]"),
+    search: webSearch ? CxVision.searchReport(result) : null,
     partial
   };
 }
