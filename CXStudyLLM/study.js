@@ -9,6 +9,39 @@
     return value;
   };
   const runtime = globalThis.CxStudyRuntime;
+  const programRunning = vue.ref(await runtime.programRunning.catch(() => true));
+  const pauseActions = new Set();
+  let programEpoch = 0;
+  function updateProgramRunning(running) {
+    if (programRunning.value === running) return;
+    programRunning.value = running;
+    if (running) return;
+    programEpoch++;
+    for (const pause of pauseActions) {
+      try { pause(); } catch {}
+    }
+  }
+  runtime.watchProgramRunning(updateProgramRunning);
+  async function setProgramRunning(running) {
+    const previous = programRunning.value;
+    updateProgramRunning(running);
+    try { await runtime.setProgramRunning(running); }
+    catch (error) {
+      updateProgramRunning(previous);
+      ElementPlus.ElMessage.error("无法保存运行状态：" + error.message);
+    }
+  }
+  function programIsCurrent() {
+    const epoch = programEpoch;
+    return () => programRunning.value && epoch === programEpoch;
+  }
+  const ProgramControls = () => vue.h("div", { class: "cx-program-controls", "aria-label": "程序运行控制" }, [
+    vue.h(ElementPlus.ElButton, { type: "primary", plain: true, size: "small", disabled: programRunning.value,
+      onClick: () => void setProgramRunning(true) }, () => "开始"),
+    vue.h(ElementPlus.ElButton, { size: "small", disabled: !programRunning.value,
+      onClick: () => void setProgramRunning(false) }, () => "暂停"),
+    vue.h("span", { role: "status" }, programRunning.value ? "已启动" : "已暂停")
+  ]);
   let storedConfig = await runtime.settings;
   runtime.watchSettings((settings) => { storedConfig = settings; });
   const fontTable = await runtime.fontTable;
@@ -282,7 +315,7 @@
   }, _hoisted_1$1 = { class: "dialog-footer" };
   const App = _export_sfc(_sfc_main$1, [["render", function(_ctx, _cache, $props, $setup, $data, $options) {
     const _component_el_button = vue.resolveComponent("el-button"), _component_el_switch = vue.resolveComponent("el-switch"), _component_el_input = vue.resolveComponent("el-input"), _component_el_input_number = vue.resolveComponent("el-input-number"), _component_el_option = vue.resolveComponent("el-option"), _component_el_select = vue.resolveComponent("el-select"), _component_el_checkbox = vue.resolveComponent("el-checkbox"), _component_el_checkbox_group = vue.resolveComponent("el-checkbox-group"), _component_el_tooltip = vue.resolveComponent("el-tooltip"), _component_el_form_item = vue.resolveComponent("el-form-item"), _component_el_tab_pane = vue.resolveComponent("el-tab-pane"), _component_el_tabs = vue.resolveComponent("el-tabs"), _component_el_form = vue.resolveComponent("el-form"), _component_el_dialog = vue.resolveComponent("el-dialog");
-    return vue.openBlock(), vue.createElementBlock(vue.Fragment, null, [vue.createVNode(_component_el_button, { type: "danger", id: "csbutton", icon: _ctx.Setting, circle: "", onClick: _cache[0] || (_cache[0] = ($event) => { const s = askStoreRef; if (s) s.dialogVisible = !s.dialogVisible; else _ctx.dialogV = !_ctx.dialogV; }) }, null, 8, ["icon"]), vue.createVNode(_component_el_dialog, { modelValue: _ctx.dialogV, "onUpdate:modelValue": _cache[4] || (_cache[4] = ($event) => _ctx.dialogV = $event), title: "学习通AI学习助手", width: "30%", modal: false, center: "", draggable: "" }, { footer: vue.withCtx(() => [vue.createElementVNode("span", _hoisted_1$1, [vue.createVNode(_component_el_button, { onClick: _cache[2] || (_cache[2] = ($event) => _ctx.dialogV = false) }, { default: vue.withCtx(() => [vue.createTextVNode("取消")]), _: 1 }), vue.createVNode(_component_el_button, { type: "primary", onClick: _cache[3] || (_cache[3] = ($event) => _ctx.submitForm(_ctx.ruleFormRef)) }, { default: vue.withCtx(() => [vue.createTextVNode("保存")]), _: 1 })])]), default: vue.withCtx(() => [vue.createVNode(_component_el_form, { ref: "ruleFormRef", rules: _ctx.rules, model: _ctx.forminput, class: "demo-ruleForm" }, { default: vue.withCtx(() => [vue.createVNode(_component_el_tabs, { class: "demo-tabs", modelValue: _ctx.activeName, "onUpdate:modelValue": _cache[1] || (_cache[1] = ($event) => _ctx.activeName = $event) }, { default: vue.withCtx(() => [(vue.openBlock(true), vue.createElementBlock(vue.Fragment, null, vue.renderList(_ctx.userConfig, (item) => (vue.openBlock(), vue.createBlock(_component_el_tab_pane, { key: item.name, label: item.label, name: item.name }, { default: vue.withCtx(() => [(vue.openBlock(true), vue.createElementBlock(vue.Fragment, null, vue.renderList(item.config, (item1) => (vue.openBlock(), vue.createBlock(_component_el_form_item, { label: item1.label, prop: item1.name }, { default: vue.withCtx(() => [vue.createVNode(_component_el_tooltip, { class: "box-item", effect: "dark", content: item1.desc || "", placement: "right", fallbackPlacements: ["left"], popperClass: "cx-config-tooltip" }, { default: vue.withCtx(() => [item1.name === "visionModel" ? (vue.openBlock(), vue.createBlock(VisionModelField, {
+    return vue.openBlock(), vue.createElementBlock(vue.Fragment, null, [vue.createVNode(_component_el_button, { type: "danger", id: "csbutton", icon: _ctx.Setting, circle: "", onClick: _cache[0] || (_cache[0] = ($event) => { const s = askStoreRef; if (s) s.dialogVisible = !s.dialogVisible; else _ctx.dialogV = !_ctx.dialogV; }) }, null, 8, ["icon"]), vue.createVNode(_component_el_dialog, { modelValue: _ctx.dialogV, "onUpdate:modelValue": _cache[4] || (_cache[4] = ($event) => _ctx.dialogV = $event), title: "学习通AI学习助手", width: "30%", modal: false, center: "", draggable: "" }, { footer: vue.withCtx(() => [vue.createElementVNode("span", _hoisted_1$1, [vue.createVNode(_component_el_button, { onClick: _cache[2] || (_cache[2] = ($event) => _ctx.dialogV = false) }, { default: vue.withCtx(() => [vue.createTextVNode("取消")]), _: 1 }), vue.createVNode(_component_el_button, { type: "primary", onClick: _cache[3] || (_cache[3] = ($event) => _ctx.submitForm(_ctx.ruleFormRef)) }, { default: vue.withCtx(() => [vue.createTextVNode("保存")]), _: 1 })])]), default: vue.withCtx(() => [vue.createVNode(_component_el_form, { ref: "ruleFormRef", rules: _ctx.rules, model: _ctx.forminput, class: "demo-ruleForm" }, { default: vue.withCtx(() => [vue.createVNode(ProgramControls), vue.createVNode(_component_el_tabs, { class: "demo-tabs", modelValue: _ctx.activeName, "onUpdate:modelValue": _cache[1] || (_cache[1] = ($event) => _ctx.activeName = $event) }, { default: vue.withCtx(() => [(vue.openBlock(true), vue.createElementBlock(vue.Fragment, null, vue.renderList(_ctx.userConfig, (item) => (vue.openBlock(), vue.createBlock(_component_el_tab_pane, { key: item.name, label: item.label, name: item.name }, { default: vue.withCtx(() => [(vue.openBlock(true), vue.createElementBlock(vue.Fragment, null, vue.renderList(item.config, (item1) => (vue.openBlock(), vue.createBlock(_component_el_form_item, { label: item1.label, prop: item1.name }, { default: vue.withCtx(() => [vue.createVNode(_component_el_tooltip, { class: "box-item", effect: "dark", content: item1.desc || "", placement: "right", fallbackPlacements: ["left"], popperClass: "cx-config-tooltip" }, { default: vue.withCtx(() => [item1.name === "visionModel" ? (vue.openBlock(), vue.createBlock(VisionModelField, {
       key: 10, modelValue: _ctx.forminput.visionModel,
       "onUpdate:modelValue": (value) => _ctx.forminput.visionModel = value,
       ids: _ctx.visionOptions, state: _ctx.visionState,
@@ -350,10 +383,14 @@
     return { x, y, width, height };
   }
 
-  async function captureQuestion(questionRoot) {
+  async function captureQuestion(questionRoot, hideAnswers = false) {
     if (!questionRoot?.isConnected) throw new Error("题目已离开当前页面。");
     const restoreFrames = [];
     try {
+      if (hideAnswers) {
+        questionRoot.setAttribute("data-cx-exam-capture", "");
+        restoreFrames.push(() => questionRoot.removeAttribute("data-cx-exam-capture"));
+      }
       expandQuestionFrames(questionRoot, restoreFrames);
       questionRoot.scrollIntoView({ block: "nearest", inline: "nearest", behavior: "instant" });
       await sleepMs(150);
@@ -495,13 +532,14 @@
       let questionIsCurrent = isCurrent;
       if (imageMode) {
         try {
+          if (questionIsCurrent && !questionIsCurrent()) return { form: "AI", answer: "" };
           requestInfo.phase = "正在定位题目并截图";
           if (!questionRoot?.isConnected) throw new Error("题目已离开当前页面。");
           const originalUrl = questionRoot.ownerDocument.URL;
           const originalHeading = questionHeading(questionRoot)?.innerHTML;
           questionIsCurrent ||= () => questionRoot.isConnected && questionRoot.ownerDocument.URL === originalUrl
             && questionHeading(questionRoot)?.innerHTML === originalHeading;
-          image = await (questionData.videoQuiz ? captureVideoQuiz(questionRoot) : captureQuestion(questionRoot));
+          image = await (questionData.videoQuiz ? captureVideoQuiz(questionRoot) : captureQuestion(questionRoot, questionData.examReview));
           sysPrompt = sysPrompt.replace(NO_GIVEUP, "如果定位不到题目、截图缺失或看不清，只输出 UNREADABLE。");
           userPrompt = "请解答图片中的题目。选择题按选项的显示顺序对应 A、B、C……。"
             + "忽略选项的当前勾选状态，按要求的格式作答。";
@@ -510,7 +548,7 @@
           panelLog("[图片答题] 第" + qno + "题截图失败：" + error.message, "error");
           return { form: "AI", answer: "", num: "", usenum: "" };
         }
-      } else if (questionData.videoQuiz) {
+      } else if (questionData.videoQuiz || questionData.examReview) {
         sysPrompt = sysPrompt.replace(NO_GIVEUP, "如果题目信息不足或无法确定答案，只输出 UNREADABLE。");
       }
       panelLog("[AI发送] 第" + qno + "题(" + typeName + ") → " + model + " | 超时 " + (timeoutMs / 1000) + "s | 最大输出 " + maxTokens + " tokens | 接口 " + hostOf(apiUrl) + " | 内容: " + brief(userPrompt, 1000), "info");
@@ -538,7 +576,7 @@
           });
           const result = await this._callAI(apiUrl, apiKey, model, sysPrompt, userPrompt, type, options,
             { timeoutMs, thinkingMode, thinkingLevel, maxTokens, image, visionProtocol: visionEndpoint?.protocol,
-              strictChoices: questionData.videoQuiz });
+              strictChoices: questionData.videoQuiz || questionData.examReview });
           Object.assign(requestInfo, {
             phase: "已收到回应", response: redact(result.rawAnswer || result.body),
             elapsed: fmtSec(result.elapsedMs), inputTokens: result.num, outputTokens: result.usenum
@@ -707,11 +745,13 @@
               const _pool = "ABCDEFGHIJKLMNOPQRSTUVWXYZ".slice(0, Math.max(1, Math.min(26, (options && options.length) || 4)));
               const _poolLo = _pool.toLowerCase();
               let choiceIndices;
-              if ((image || strictChoices) && (type === 0 || type === 1)) {
-                const letters = ans.toUpperCase();
-                const valid = options.length > 0 && new RegExp("^[" + _pool + "]" + (type === 1 ? "+" : "") + "$").test(letters);
-                choiceIndices = valid ? [...new Set(letters)].map((letter) => letter.charCodeAt(0) - 65) : [];
-                ans = choiceIndices.length ? letters : "";
+              const choiceLetters = ans.normalize("NFKC").toUpperCase().replace(/^(?:答案|选项)\s*:\s*/, "")
+                .replace(/^(\*\*|`)(.+)\1$/s, "$2").trim();
+              const choicePattern = type === 1 ? `[${_pool}](?:[\\s,、;]*[${_pool}])*` : `[${_pool}]`;
+              const validChoices = options.length > 0 && new RegExp(`^${choicePattern}$`).test(choiceLetters);
+              if (((image || strictChoices) && (type === 0 || type === 1)) || (type === 1 && validChoices)) {
+                choiceIndices = validChoices ? [...new Set(choiceLetters.match(/[A-Z]/g))].map((letter) => letter.charCodeAt(0) - 65) : [];
+                ans = choiceIndices.length ? choiceIndices.map((index) => String.fromCharCode(65 + index)).join("") : "";
               } else if (type === 0) {
                 ans = (ans.match(new RegExp("[" + _pool + _poolLo + "]")) || [])[0] || ans;
                 ans = ans.toUpperCase();
@@ -1956,11 +1996,17 @@
         for (let i = 0; i < optionHtml.length; i++)
           optionText.push(removeHtml(optionHtml[i].innerHTML));
         return { question: questionText, options: optionText, type: questionTypeId, questionData: tokenHtml, workType };
-      case "3":
-        workType = "ks", questionHtml = Array.from(document.getElementsByClassName("mark_name colorDeep")), index = questionHtml[0].innerHTML.indexOf("</span>"), questionText = cl(removeHtml(questionHtml[0].innerHTML.substring(index + 7))), questionHtml[0].getElementsByTagName("span")[0].innerHTML.replace("(", "").replace(")", "").split(",")[0], questionTypeId = document.querySelectorAll("input[name^=type]")[1].value, optionHtml = Array.from(document.getElementsByClassName("answer_p")), tokenHtml = document.getElementsByClassName("mark_table")[0].innerHTML, optionText = [];
-        for (let i = 0; i < optionHtml.length; i++)
-          optionText.push(removeHtml(optionHtml[i].innerHTML));
-        return { question: questionText, options: optionText, type: questionTypeId, questionData: tokenHtml, workType };
+      case "3": {
+        const heading = html.querySelector(".mark_name");
+        const typeField = examTypeField(html);
+        if (!heading || !typeField?.value) return null;
+        const body = heading.cloneNode(true);
+        const label = body.firstElementChild;
+        if (label?.matches("span") && /[（(].+[)）]|单选|多选|判断|填空|简答/.test(label.textContent)) label.remove();
+        questionText = cl(removeHtml(body.innerHTML));
+        optionText = examOptions(html).map((option) => removeHtml(option.innerHTML));
+        return { question: questionText, options: optionText, type: typeField.value, questionData: html.innerHTML, workType: "ks" };
+      }
     }
   }, decode = (iframeWindow) => {
     var _a;
@@ -2011,8 +2057,13 @@
   }, getAnswers = (questionData, questionRoot, windowz = _unsafeWindow, isCurrent) => {
     let server = new ServerApi(windowz);
     // AI 模式：调用大模型获取答案
-    return Promise.all([server.getAnswer(questionData, questionRoot, isCurrent)]);
-  }, fillAnswer = (answer, questionData, html, iframeWindow) => {
+    const running = programIsCurrent();
+    const current = () => running() && (!isCurrent || isCurrent());
+    return current() ? Promise.all([server.getAnswer(questionData, questionRoot, current)]) : Promise.resolve([]);
+  }, fillAnswer = async (answer, questionData, html, iframeWindow, isCurrent) => {
+    if (questionData.type === "1" && examOptions(html).length === questionData.options.length) {
+      return fillMultipleChoice(answer, questionData, html, isCurrent || programIsCurrent());
+    }
     answer = answer.filter((item) => item.answer.length > 0), console.log(answer);
     for (let i = 0; i < answer.length; i++) {
       if ("string" == typeof answer[i].answer) {
@@ -2286,7 +2337,7 @@
     walk(raw);
     return out;
   }, useAskStore = pinia$1.defineStore({ id: "ask", state: () => ({
-    dialogVisible: getConfig().panelStart === "remember" ? rememberedPanel.open !== false : getConfig().panelStart !== "closed", count: 0, submitFailed: false, questionList: [], answering: false, waitingToSwitch: false, redo: null,
+    dialogVisible: getConfig().panelStart === "remember" ? rememberedPanel.open !== false : getConfig().panelStart !== "closed", count: 0, submitFailed: false, questionList: [], answering: false, waitingToSwitch: false, redo: null, review: null, reviewing: false, reviewReport: null,
     task: { name: "", title: "", step: "", media: null, work: { questionList: [], inx: 0 }, log: [], status: "" }
   }), actions: { reset() {
     this.task.name = "", this.task.work = { questionList: [], inx: 0 }, this.task.status = "", this.count = 0, this.submitFailed = false;
@@ -2364,7 +2415,7 @@
     const { questionList, inx } = task.work;
     const question = questionList[inx];
     const request = question?.requestInfo;
-    const progress = count && question ? Math.min(inx + 1, count) : 0;
+    const progress = !store.reviewing && count && question ? Math.min(inx + 1, count) : 0;
     const media = task.media;
     const hasDuration = Number.isFinite(media?.duration) && media.duration > 0;
     const requestStats = request && [
@@ -2376,15 +2427,19 @@
     ].filter(Boolean).join(" · ");
     const detail = (label, value) => h("div", [h("h4", label), h("pre", value)]);
     return h("div", { class: "cx-run", "data-video-quiz": media?.state === "等待视频内答题" ? "true" : undefined }, [
+      h(ProgramControls),
       h("h3", [task.name, task.title].filter(Boolean).join(" · ") || "等待任务"),
       h("p", { class: "cx-run-step", role: "status" }, task.step || "等待页面加载任务"),
       progress ? h("p", "第 " + progress + " / " + count + " 题") : null,
       hasDuration ? h("progress", { value: media.current, max: media.duration, "aria-label": "播放进度" }) : null,
       media ? h("p", (media.state || "正在加载") + " · " + fmtDur(media.current) + " / " + fmtDur(media.duration)
         + (media.rate ? " · " + media.rate + "×" : "")) : null,
-      store.redo ? h("div", [
-        h(Button, { type: "primary", plain: true, disabled: store.answering && !store.waitingToSwitch, onClick: () => void store.redo() },
-          () => "强制重新答题")
+      store.redo || store.review ? h("div", { class: "cx-run-questions" }, [
+        store.redo ? h(Button, { type: "primary", plain: true, disabled: !programRunning.value || store.reviewing || (store.answering && !store.waitingToSwitch), onClick: () => void store.redo() },
+          () => "强制重新答题") : null,
+        store.review ? h(Button, { type: store.reviewing ? "danger" : "primary", plain: true, disabled: !programRunning.value && !store.reviewing, onClick: () => void store.review() },
+          () => store.reviewing ? "停止检查" : "考试检查") : null,
+        store.reviewReport ? h(Button, { onClick: () => showExamReviewReport(store.reviewReport) }, () => "查看检查结果") : null
       ]) : null,
       questionList.length > 1 ? h("div", { class: "cx-run-questions", "aria-label": "选择题号" }, questionList.map((item, index) =>
         h(Button, { key: index, size: "small", type: item.status || "info", plain: true,
@@ -2428,6 +2483,351 @@
     const last = chapters.at(-1).entry;
     if (!last.classList.contains("posCatalog_active") && (!chapterId || last.id !== "cur" + chapterId)) return null;
     return { control: chapters[0].control, single: chapters.length === 1 };
+  }
+  function examQuestionRoots() {
+    return [...document.querySelectorAll(".mark_table, .questionLi")].filter((root) =>
+      root.checkVisibility({ checkVisibilityCSS: true }) && root.querySelector(".mark_name") &&
+      (root.matches(".questionLi") || (!root.closest(".questionLi") && !root.querySelector(".questionLi .mark_name"))));
+  }
+  function examQuestionRoot() {
+    return examQuestionRoots()[0];
+  }
+  function examTypeField(root) {
+    const selector = 'input[type="hidden"]:is([name^="type"], [name^="answertype"])';
+    const fields = [...(root.closest(".questionLi") || root).querySelectorAll(selector)];
+    const numbered = (field) => /^(?:type|answertype)\d+$/i.test(field.name);
+    if (fields.length) return fields.find(numbered) || fields.find((field) => /^\d+$/.test(field.value));
+    const otherFields = [...root.ownerDocument.querySelectorAll(selector)];
+    return otherFields.find(numbered) || otherFields.find((field) => /^\d+$/.test(field.value));
+  }
+  function examOptions(root) {
+    const texts = [...root.querySelectorAll(".answer_p")];
+    if (texts.length) return texts;
+    const chapterOptions = [...root.querySelectorAll("ul li .after")];
+    return chapterOptions.length ? chapterOptions : [...root.querySelectorAll('.answerBg, [role="checkbox"], [role="radio"], label:has(input:is([type="checkbox"], [type="radio"]))')];
+  }
+  function examQuestionIdentity(root) {
+    const field = examTypeField(root);
+    const heading = root.querySelector(".mark_name");
+    const number = document.querySelector("#questionId, #questionid, #questionIndex, #startNum");
+    return JSON.stringify([location.href, root.id, root.getAttribute("data-question-id"), number?.value,
+      field?.name, field?.value, heading?.innerHTML,
+      ...examOptions(root).map((option) => option.textContent)]);
+  }
+  function examNavigation(label) {
+    const selector = '.nextDiv .jb_btn, .prevDiv .jb_btn, button, a, [role="button"], input[type="button"]';
+    return [...document.querySelectorAll(selector)].filter((control) =>
+      control.checkVisibility({ checkVisibilityCSS: true }) &&
+      [control.innerText, control.value, control.getAttribute("aria-label"), control.title]
+        .some((text) => text?.replace(/\s+/g, "") === label));
+  }
+  function enabledExamControl(control) {
+    return !control.closest(':disabled, [aria-disabled="true"], [inert], .disabled, .is-disabled');
+  }
+  function examNextControl() {
+    return examNavigation("下一题").find(enabledExamControl);
+  }
+  const examMarkSelector = 'button, a, [role="button"], input[type="button"], [onclick]';
+  function examMarkState(control) {
+    const labels = [control.innerText, control.value, control.getAttribute("aria-label"), control.title]
+      .map((label) => label?.replace(/\s+/g, ""));
+    if (labels.some((label) => ["取消标记", "解除标记", "已标记"].includes(label))) return "marked";
+    if (!labels.includes("标记")) return;
+    return control.matches('[aria-pressed="true"], [data-marked="true"], .is-marked, .marked') ? "marked" : "available";
+  }
+  async function markDisputedExamQuestion(root, isCurrent) {
+    const roots = examQuestionRoots();
+    let scope = root;
+    while (scope.parentElement && !roots.some((other) => other !== root && scope.parentElement.contains(other))) {
+      scope = scope.parentElement;
+    }
+    const controls = () => [...scope.querySelectorAll(examMarkSelector)].filter((control) =>
+      examMarkState(control) && control.checkVisibility({ checkVisibilityCSS: true }));
+    const current = controls();
+    if (current.some((control) => examMarkState(control) === "marked")) return "学习通已标记";
+    const control = current.find(enabledExamControl);
+    if (!control || !isCurrent()) return "未找到可用的学习通标记按钮";
+    control.click();
+    const deadline = Date.now() + 1500;
+    while (isCurrent() && Date.now() < deadline) {
+      if (controls().some((button) => examMarkState(button) === "marked")) return "学习通已标记";
+      await sleepMs(100);
+    }
+    return "已点击学习通标记，状态待确认";
+  }
+  function examPosition(root) {
+    const heading = root.querySelector(".mark_name");
+    const position = root.getAttribute("data-question-number") || document.querySelector("#questionNo")?.value;
+    const count = document.querySelector("#questionCount, #totalQuestionCount")?.value;
+    const number = position?.trim().match(/^(?:第\s*)?(\d+)(?=\s*(?:[.．、/题(（]|$))/)?.[1] ||
+      heading?.textContent.trim().match(/^(?:第\s*(\d+)\s*题|(\d+)\s*[.．、]\s*[（(](?:单选|多选|判断|填空|简答))/)?.slice(1).find(Boolean);
+    const total = count || position?.trim().match(/^\d+\s*\/\s*(\d+)/)?.[1];
+    return { number: Number(number) || null, total: Number(total) || null };
+  }
+  function examReviewKey() {
+    const url = new URL(location.href);
+    const attempt = [...url.searchParams].filter(([key]) => /^(?:id|examId|examAnswerId|testId|testPaperId|courseId|classId)$/i.test(key))
+      .map(([key, value]) => [key.toLowerCase(), value]).sort();
+    return JSON.stringify([url.origin, attempt]);
+  }
+  function examOptionRows(root) {
+    return examOptions(root).map((option) => ({
+      option, row: option.closest('.answerBg, li, label, [role="checkbox"], [role="radio"]') || option
+    }));
+  }
+  const examCheckedSelector = ':checked, .check_answer, .check_answer_dx, [aria-checked="true"]';
+  function examOptionChecked({ row }) {
+    return row.matches(examCheckedSelector) || !!row.querySelector(examCheckedSelector);
+  }
+  function examMultipleSelection(root, question) {
+    const rows = examOptionRows(root);
+    // Read only the option rows for this question. A checked control elsewhere is unrelated.
+    if (rows.length === question.options.length && rows.length && rows.every(({ row }) =>
+      row.matches('.answerBg, [role="checkbox"]') || row.querySelector('input[type="checkbox"], .num_option, .num_option_dx'))) {
+      return rows.flatMap((row, index) => examOptionChecked(row) ? [String.fromCharCode(65 + index)] : []);
+    }
+    return examChoiceAnswer(root, question);
+  }
+  function examMultipleTarget(responses, question) {
+    for (const response of responses) {
+      if (!response || response.truncated || response.empty) continue;
+      const parts = flattenAnswers(response.answer);
+      const compact = parts.join("").normalize("NFKC").toUpperCase();
+      const indices = response.choiceIndices?.length ? response.choiceIndices : /^[A-Z]+$/.test(compact) &&
+        [...compact].every((letter) => letter.charCodeAt(0) - 65 < question.options.length)
+        ? [...compact].map((letter) => letter.charCodeAt(0) - 65) : matchAnswer(parts, question.options);
+      if (indices.length) return [...new Set(indices)].sort((a, b) => a - b).map((index) => String.fromCharCode(65 + index));
+    }
+    return [];
+  }
+  async function fillMultipleChoice(responses, question, root, isCurrent) {
+    const target = examMultipleTarget(responses, question);
+    const rows = examOptionRows(root);
+    if (!target.length || rows.length !== question.options.length || rows.some(({ row }) => !row.isConnected)) return false;
+    const agrees = (answer) => answer.join("") === target.join("");
+    for (const [index, { option, row }] of rows.entries()) {
+      if (!isCurrent()) return false;
+      const letter = String.fromCharCode(65 + index);
+      const wanted = target.includes(letter);
+      if (examMultipleSelection(root, question).includes(letter) === wanted) continue;
+      const input = row.matches('input[type="checkbox"]') ? row : row.querySelector('input[type="checkbox"]');
+      const control = input || option;
+      if (!enabledExamControl(control)) return false;
+      control.click();
+      const deadline = Date.now() + 500;
+      while (isCurrent() && Date.now() < deadline && examMultipleSelection(root, question).includes(letter) !== wanted) {
+        await sleepMs(60);
+      }
+    }
+    if (!isCurrent()) return false;
+    const field = answerInputOf(root, root.ownerDocument);
+    if (!agrees(examMultipleSelection(root, question)) ||
+        (field?.type === "hidden" && (!field.value.trim() || !agrees(examChoiceAnswer(root, question))))) {
+      writeChoiceModel(root, target.map((letter) => letter.charCodeAt(0) - 65), root.ownerDocument, true);
+    }
+    return agrees(examMultipleSelection(root, question)) &&
+      (field?.type !== "hidden" || (!!field.value.trim() && agrees(examChoiceAnswer(root, question)))) ? target.join("") : false;
+  }
+  function examChoiceAnswer(root, question) {
+    const controls = [...root.querySelectorAll('.num_option, .num_option_dx, input[type="radio"], input[type="checkbox"]')];
+    const spans = controls.filter((control) => control.matches('.num_option, .num_option_dx'));
+    const choices = spans.length === question.options.length && spans.length ? spans : controls.filter((control) => control.matches("input"));
+    const readCode = (control) => control?.getAttribute("data") || control?.getAttribute("value") || "";
+    const field = answerInputOf(root, root.ownerDocument);
+    const stored = field?.type === "hidden" ? field.value.trim() : "";
+    const selected = choices.length ? choices.flatMap((control, index) => {
+      const row = control.closest('li, .answerBg, [role="radio"], [role="checkbox"]');
+      const checked = control.checked || control.matches('.check_answer, .check_answer_dx, [aria-checked="true"]') ||
+        row?.matches('.check_answer, .check_answer_dx, [aria-checked="true"]') || row?.querySelector('input:checked, .check_answer, .check_answer_dx');
+      return checked ? [index] : [];
+    }) : examOptionRows(root).flatMap((row, index) => examOptionChecked(row) ? [index] : []);
+    const judgment = (value) => {
+      const text = String(value).normalize("NFKC").trim();
+      if (/^(?:正确|对|是|真|true|t|ri|√|✓)$/i.test(text)) return "正确";
+      if (/^(?:错误|错|否|假|false|f|wr|×|✗)$/i.test(text)) return "错误";
+      return "";
+    };
+    if (question.type === "3") {
+      const value = judgment(stored) || (selected.length === 1 && judgment(readCode(choices[selected[0]])));
+      if (value) return [value];
+    }
+    const options = question.options.length ? question.options : choices.map(readCode);
+    const codes = options.map((_option, index) => readCode(choices[index]) || String.fromCharCode(65 + index));
+    let indices = selected;
+    if (stored) {
+      const saved = stored.normalize("NFKC").split(/[\s,、;]+/).filter(Boolean);
+      const parts = saved.length === 1 && /^[A-Z]+$/i.test(saved[0]) ? [...saved[0].toUpperCase()] : saved;
+      const fromModel = parts.map((part) => {
+        const index = codes.indexOf(part);
+        if (index >= 0) return index;
+        return /^[A-Z]$/i.test(part) ? part.toUpperCase().charCodeAt(0) - 65 : -1;
+      });
+      if (fromModel.length && fromModel.every((index) => index >= 0 && index < options.length)) indices = fromModel;
+    }
+    if (question.type === "3") return indices.length === 1 ? [judgment(options[indices[0]])].filter(Boolean) : [];
+    return [...new Set(indices)].filter((index) => index < options.length).sort((a, b) => a - b)
+      .map((index) => String.fromCharCode(65 + index));
+  }
+  function examWrittenText(root) {
+    const inputs = [...root.querySelectorAll('textarea, input[type="text"]')];
+    const editors = [...root.querySelectorAll('.edui-editor iframe, iframe[id$="_iframe"]')];
+    const inline = [...root.querySelectorAll('[contenteditable="true"]')];
+    if (!inputs.length) return inline.map((editor) => editor.innerText.trim());
+    return inputs.map((input, index) => {
+      const frame = editors.length === inputs.length ? editors[index] : null;
+      const editor = frame?.contentDocument?.body || (inline.length === inputs.length ? inline[index] : null);
+      return (editor?.innerText ?? input.value).trim();
+    });
+  }
+  function examReviewResult(root, question, responses, original, number) {
+    const response = responses.find((item) => item && !item.truncated && !item.empty);
+    const isChoice = question.type === "0" || question.type === "1";
+    const isObjective = isChoice || question.type === "3";
+    const isText = ["2", "4", "5", "6", "7", "9"].includes(question.type);
+    const ai = isChoice ? [...new Set(response?.choiceIndices || [])].sort((a, b) => a - b)
+      .map((index) => String.fromCharCode(65 + index)) : flattenAnswers(response?.answer);
+    const normalize = (text) => String(text).replace(/\r\n?/g, "\n").replace(/\s+/g, " ").trim();
+    const compared = (left, right) => left.length === right.length && left.every((text, index) => normalize(text) === normalize(right[index]));
+    const row = { number, title: brief(question.question, 180), original: original.join(" / "), ai: ai.join(" / ") };
+    if (!isObjective && !isText) return { ...row, status: "unverified", reason: "此题型需人工核对" };
+    if (!original.length || original.some((value) => !value)) return { ...row, status: "unverified", reason: "未读取到完整的已填答案" };
+    if (!ai.length || (isText && original.length !== ai.length)) return { ...row, status: "unverified", reason: "AI 未返回可比对的答案" };
+    const current = isObjective ? examChoiceAnswer(root, question) : examWrittenText(root);
+    if (!compared(original, current)) return { ...row, status: "unverified", reason: "检查期间已填答案发生变化" };
+    return { ...row, status: compared(original, ai) ? "match" : "disputed" };
+  }
+  function showExamReviewReport(report) {
+    const h = vue.h;
+    const disputed = report.rows.filter((row) => row.status === "disputed");
+    const unverified = report.rows.filter((row) => row.status === "unverified");
+    const matched = report.rows.length - disputed.length - unverified.length;
+    void ElementPlus.ElMessageBox({
+      title: report.reason ? "考试检查已停止" : "考试检查完毕", confirmButtonText: "关闭", customClass: "cx-exam-report",
+      message: h("div", { class: "cx-exam-report-body" }, [
+        h("p", ["已检查 " + report.rows.length + " 题 · 一致 " + matched + " 题 · ",
+          h("strong", { class: disputed.length ? "cx-exam-disputed-count" : "" }, "争议 " + disputed.length + " 题"),
+          " · 待核对 " + unverified.length + " 题"]),
+        report.reason ? h("p", report.reason) : null,
+        ...[...disputed, ...unverified].map((row) => h("article", { class: "cx-exam-result cx-exam-" + row.status }, [
+          h("h4", "第 " + row.number + " 题 · " + (row.status === "disputed" ? "有争议" : row.reason)),
+          row.mark ? h("p", row.mark) : null,
+          row.title ? h("p", row.title) : null,
+          h("dl", [h("dt", "原答案"), h("dd", row.original || "空"), h("dt", "AI 复答"), h("dd", row.ai || "无可用答案")])
+        ]))
+      ])
+    }).catch(() => {});
+  }
+  async function runExamReview(exam, state, { active, cancelled, checkpoint }) {
+    const store = exam.askStore;
+    const current = () => examQuestionRoot();
+    const identity = (root) => md5(examQuestionIdentity(root));
+    const stop = (message) => { throw new Error(message); };
+    const waitUntilRunning = async () => {
+      while (active() && !programRunning.value) await sleepMs(120);
+      if (!active()) stop("已手动停止检查。");
+    };
+    const waitForQuestion = async (previous) => {
+      const deadline = Date.now() + 12_000;
+      while (active() && Date.now() < deadline) {
+        const root = current();
+        if (root && examTypeField(root)?.value && identity(root) !== previous) return root;
+        await sleepMs(120);
+      }
+      return stop(active() ? "等待考试题目加载超时。" : "已手动停止检查。");
+    };
+    const navigate = async (root, control, number) => {
+      await waitUntilRunning();
+      const from = identity(root);
+      await checkpoint({ ...state, pending: { from, number } });
+      await waitUntilRunning();
+      if (!control.isConnected || !enabledExamControl(control) || current() !== root || identity(root) !== from) {
+        return stop("题目或翻题按钮已变化，请重新开始检查。");
+      }
+      control.click();
+      const next = await waitForQuestion(from);
+      const actual = examPosition(next).number;
+      if (number && actual && number !== actual) return stop("页面切换到了非预期题号，请重新开始检查。");
+      return next;
+    };
+    const check = async (root, number) => {
+      await waitUntilRunning();
+      if (root.querySelector(".font-cxsecret")) decode(_unsafeWindow);
+      const key = identity(root);
+      const isCurrent = () => active() && examQuestionRoots().includes(root) && identity(root) === key;
+      const question = getQuestion("3", root);
+      if (!question) {
+        state.rows.push({ number, status: "unverified", reason: "无法识别题型" });
+        return;
+      }
+      const isObjective = ["0", "1", "3"].includes(question.type);
+      const original = isObjective ? examChoiceAnswer(root, question) : examWrittenText(root);
+      store.reset();
+      store.task.name = "考试检查";
+      store.log("正在检查第 " + number + " 题。", "info");
+      const request = vue.reactive({ ...question, examReview: true, dom: root });
+      store.insert(request);
+      window._aiQIdx = number - 1;
+      let responses;
+      for (;;) {
+        if (!isCurrent()) return stop("检查期间题目已切换，请重新开始检查。");
+        const running = programIsCurrent();
+        responses = await Promise.race([getAnswers(request, root, _unsafeWindow, isCurrent), cancelled]);
+        await waitUntilRunning();
+        if (running()) break;
+      }
+      if (!isCurrent()) return stop("检查期间题目已切换，请重新开始检查。");
+      const result = examReviewResult(root, question, responses, original, number);
+      if (result.status === "disputed") result.mark = await markDisputedExamQuestion(root, isCurrent);
+      state.rows.push(result);
+      await waitUntilRunning();
+      if (!isCurrent()) return stop("检查期间题目已切换，请重新开始检查。");
+    };
+    let root = await waitForQuestion(state.pending?.from);
+    const position = examPosition(root);
+    if (state.pending?.number && position.number && state.pending.number !== position.number) {
+      return stop("页面切换到了非预期题号，请重新开始检查。");
+    }
+    delete state.pending;
+    const roots = examQuestionRoots();
+    if (roots.length > 1 && !examNavigation("上一题").length && !examNavigation("下一题").length) {
+      for (const [index, question] of roots.entries()) await check(question, examPosition(question).number || index + 1);
+      return;
+    }
+    const rewound = new Set(state.rewound);
+    while (state.rewind) {
+      const { number } = examPosition(root);
+      const previous = examNavigation("上一题").find(enabledExamControl);
+      if (number === 1 || (!previous && !number && !examNavigation("上一题").length)) break;
+      const first = examNavigation("第一题").find(enabledExamControl);
+      if (!previous && !first) {
+        if (!number && examNavigation("上一题").length) break;
+        return stop("无法返回第一题，请手动回到第一题后重试。");
+      }
+      const key = identity(root);
+      if (rewound.has(key)) return stop("返回第一题时遇到重复题目。");
+      rewound.add(key);
+      state.rewound.push(key);
+      store.log("正在返回第一题。", "info");
+      root = await navigate(root, first || previous, first ? 1 : number && number - 1);
+    }
+    state.rewind = false;
+    const checked = new Set(state.checked);
+    while (active()) {
+      const key = identity(root);
+      const { number, total } = examPosition(root);
+      const expected = state.rows.length + 1;
+      if (checked.has(key) || (number && number !== expected)) return stop("题目顺序异常，请重新开始检查。");
+      await check(root, number || expected);
+      checked.add(key);
+      state.checked.push(key);
+      const next = examNextControl();
+      if (total && expected === total) break;
+      if (!next) {
+        if ((total && expected < total) || examNavigation("下一题").length) return stop("下一题暂不可用，已保留本次检查结果。");
+        break;
+      }
+      root = await navigate(root, next, expected + 1);
+    }
   }
   const chapterPaths = new Set(["/mycourse/studentstudy", "/mooc-ans/mycourse/studentstudy", "/mooc2-ans/mycourse/studentstudy"]);
   function hasChapterParent(page) {
@@ -2581,12 +2981,13 @@
       this.app = vue.createApp(Ask).use(ElementPlus).use(pinia);
       this.askStore = useAskStore(pinia);
       askStoreRef = this.askStore;
+      pauseActions.add(() => this.cancelPendingSwitch?.());
       this.ServerApi = new ServerApi();
       this.defaultConfig = getConfig();
       this.app.mount(mountHost("xxxxzx"));
     }
     async runAnswerTask(action) {
-      if (this.askStore.answering) return;
+      if (!programRunning.value || this.askStore.answering) return;
       this.askStore.answering = true;
       const task = Promise.resolve().then(action);
       this.answerTask = task;
@@ -2600,6 +3001,7 @@
       }
     }
     waitForAutoSwitch(seconds) {
+      if (!programRunning.value) return Promise.resolve(false);
       this.askStore.waitingToSwitch = true;
       const pending = new Promise((resolve) => {
         const finish = (proceed) => {
@@ -2617,7 +3019,10 @@
       return pending;
     }
     async redoQuestions(iframeWindow, kind, label, roots, { isCurrent = () => true, aborted = () => false } = {}) {
-      const canEdit = isEditableQuestion;
+      const canEdit = (root) => isEditableQuestion(root) || (kind === "3" &&
+        [...root.querySelectorAll(".answerBg .answer_p")].some(enabledExamControl));
+      const running = programIsCurrent();
+      const stopping = () => !running() || aborted();
       const questions = [...roots].filter(canEdit);
       if (!questions.length) {
         this.askStore.log("当前页面没有可重新答题的题目。", "info");
@@ -2639,9 +3044,11 @@
             return;
           }
           if (!canEdit(root)) continue;
-          const question = vue.reactive(getQuestion(kind, root));
+          const data = getQuestion(kind, root);
+          if (!data) continue;
+          const question = vue.reactive(data);
           const originalHeading = questionHeading(root)?.innerHTML;
-          const current = () => isCurrent() && iframeWindow.document === page && page.URL === url
+          const current = () => !stopping() && isCurrent() && iframeWindow.document === page && page.URL === url
             && canEdit(root) && questionHeading(root)?.innerHTML === originalHeading;
           question.dom = root;
           this.askStore.insert(question);
@@ -2650,17 +3057,17 @@
             this.askStore.log("第 " + (index + 1) + " 题将在 " + wait + " 秒后发送。", "info");
             await sleep(wait);
           }
-          if (!current() || aborted()) return;
+          if (!current() || stopping()) return;
           window._aiQIdx = index;
           question.allAnswer = await getAnswers(question, root, iframeWindow);
-          if (!current() || aborted()) {
+          if (!current() || stopping()) {
             this.askStore.log("题目页面已变化，强制重新答题已结束。", "info");
             return;
           }
           const textInputs = root.querySelectorAll("textarea");
           const textAnswers = flattenAnswers(question.allAnswer);
           const complete = !textInputs.length || textInputs.length === textAnswers.length;
-          const result = complete && fillAnswer(question.allAnswer, question, root, iframeWindow);
+          const result = complete && await fillAnswer(question.allAnswer, question, root, iframeWindow, current);
           question.answer = result || "未写入新答案";
           question.status = result ? "primary" : "danger";
           if (result) written++;
@@ -2673,8 +3080,8 @@
         }
         if (!isCurrent() || aborted() || iframeWindow.document !== page || page.URL !== url) return;
         this.askStore.log("正在暂时保存重新填写的答案。", "info");
-        const saved = await this._tempSaveWork(iframeWindow, { aborted });
-        if (saved === "aborted" || aborted()) return;
+        const saved = await this._tempSaveWork(iframeWindow, { aborted: stopping });
+        if (saved === "aborted" || stopping()) return;
         const result = saved === true ? "已暂时保存" : saved === "unknown" ? "已请求暂存，结果待确认" : "未能暂时保存，请检查页面";
         this.askStore.task.status = result;
         this.askStore.log(summary + "，" + result + "。", saved === true ? "success" : "info");
@@ -2706,6 +3113,8 @@
       this.askStore.task.media = { current: 0, duration: NaN, state: "正在加载" };
       const audio = iframeWindow.document.getElementById("audio_html5_api");
       const started = Date.now();
+      const pause = () => audio.pause();
+      pauseActions.add(pause);
       let lastProgress = started, finishedLogged = false;
       const logDone = () => {
         if (finishedLogged) return;
@@ -2720,11 +3129,13 @@
         console.log("播放成功");
       }).catch(function(error) {
         "NotAllowedError" === error.name ? ElementPlus.ElMessageBox.alert("由于自动播放需要用户点击过浏览器，请确认即可", "温馨提示", { confirmButtonText: "确认", callback: () => {
-          audio.play();
+          if (!aborted()) audio.play();
         } }) : console.error("视频播放失败，原因：", error);
       }), new Promise((resolve) => {
         const intervalId = setInterval(() => {
           if (aborted()) {
+            pauseActions.delete(pause);
+            pause();
             clearInterval(intervalId);
             audio.removeEventListener("ended", onEnded);
             this.askStore.log("音频任务已中止（检测到章节切换），已等待 " + fmtSec(Date.now() - started), "info");
@@ -2732,7 +3143,7 @@
             return;
           }
           this.updateMedia(audio.currentTime, audio.duration, audio.paused ? "已暂停" : "正在播放");
-          if (audio.ended) { clearInterval(intervalId), log("监听到音频已完成", "success"), logDone(), resolve(); return; }
+          if (audio.ended) { pauseActions.delete(pause); clearInterval(intervalId), log("监听到音频已完成", "success"), logDone(), resolve(); return; }
           if (audio.paused) audio.play();
           if (Date.now() - lastProgress >= 60000) {
             lastProgress = Date.now();
@@ -2740,6 +3151,7 @@
           }
         }, 1e3);
         function onEnded() {
+          pauseActions.delete(pause);
           log("监听到音频已完成1", "success"), audio.pause(), clearInterval(intervalId), logDone(), resolve();
         }
         audio.addEventListener("ended", onEnded, { once: true });
@@ -2767,70 +3179,76 @@
       const videoDoc = iframeWindow.document;
       let lastQuiz;
       let blockedByQuiz = false;
+      const pause = () => pageAction(iframeWindow, "pauseVideo");
+      pauseActions.add(pause);
       this.askStore.log("视频任务开始：" + rate + "× 播放", "info");
-      while (!aborted()) {
-        rate = getConfig().videoRate;
-        const state = pageAction(iframeWindow, "videoState", { rate });
-        if (!state) break;
-        const { current, duration, paused, ended, unfinished } = state;
-        const quiz = visibleVideoQuiz(videoDoc);
-        if (quiz) {
-          if (!paused) pageAction(iframeWindow, "pauseVideo");
-          this.updateMedia(current, duration, "等待视频内答题");
-          const config = getConfig();
-          if (lastQuiz?.root !== quiz.root) lastQuiz = { root: quiz.root };
-          if (videoQuizVisible(quiz.continueButton)) {
-            if (lastQuiz.submitted && config.autoVideoQuiz && config.autoSubmit &&
-                !lastQuiz.continued && !quiz.continueButton.matches(":disabled,[aria-disabled='true']")) {
-              lastQuiz.continued = true;
-              quiz.continueButton.click();
-              this.askStore.log("已点击弹题的继续按钮。", "info");
-            } else if (!lastQuiz.continued && !lastQuiz.waitingContinue) {
-              lastQuiz.waitingContinue = true;
-              this.askStore.log("请点击视频弹题中的继续按钮。", "info");
+      try {
+        while (!aborted()) {
+          rate = getConfig().videoRate;
+          const state = pageAction(iframeWindow, "videoState", { rate });
+          if (!state) break;
+          const { current, duration, paused, ended, unfinished } = state;
+          const quiz = visibleVideoQuiz(videoDoc);
+          if (quiz) {
+            if (!paused) pageAction(iframeWindow, "pauseVideo");
+            this.updateMedia(current, duration, "等待视频内答题");
+            const config = getConfig();
+            if (lastQuiz?.root !== quiz.root) lastQuiz = { root: quiz.root };
+            if (videoQuizVisible(quiz.continueButton)) {
+              if (lastQuiz.submitted && config.autoVideoQuiz && config.autoSubmit &&
+                  !lastQuiz.continued && !quiz.continueButton.matches(":disabled,[aria-disabled='true']")) {
+                lastQuiz.continued = true;
+                quiz.continueButton.click();
+                this.askStore.log("已点击弹题的继续按钮。", "info");
+              } else if (!lastQuiz.continued && !lastQuiz.waitingContinue) {
+                lastQuiz.waitingContinue = true;
+                this.askStore.log("请点击视频弹题中的继续按钮。", "info");
+              }
+            } else if (videoQuizVisible(quiz.submit)) {
+              const parsed = config.autoVideoQuiz ? readVideoQuiz(quiz) : null;
+              if (parsed && lastQuiz.signature !== parsed.signature) {
+                lastQuiz = { root: quiz.root, signature: parsed.signature };
+              }
+              if (!lastQuiz.attempted) {
+                lastQuiz.attempted = true;
+                if (parsed) lastQuiz.submitted = await this.answerVideoQuiz(iframeWindow, quiz, parsed, aborted);
+                else this.askStore.log(config.autoVideoQuiz
+                  ? "暂时无法读取视频弹题。请手动作答，或在含图片的题目中启用「发送图片」。"
+                  : "视频出现弹题，等待手动作答。", "info");
+              } else if (lastQuiz.submitted && !lastQuiz.waitingReview &&
+                  [...quiz.root.querySelectorAll("#spanNot, #spanNotBack, #spanNotBackPoint")].some(videoQuizVisible)) {
+                lastQuiz.waitingReview = true;
+                this.askStore.log("播放器显示本次作答未通过，请查看弹题反馈。", "info");
+              }
             }
-          } else if (videoQuizVisible(quiz.submit)) {
-            const parsed = config.autoVideoQuiz ? readVideoQuiz(quiz) : null;
-            if (parsed && lastQuiz.signature !== parsed.signature) {
-              lastQuiz = { root: quiz.root, signature: parsed.signature };
-            }
-            if (!lastQuiz.attempted) {
-              lastQuiz.attempted = true;
-              if (parsed) lastQuiz.submitted = await this.answerVideoQuiz(iframeWindow, quiz, parsed, aborted);
-              else this.askStore.log(config.autoVideoQuiz
-                ? "暂时无法读取视频弹题。请手动作答，或在含图片的题目中启用「发送图片」。"
-                : "视频出现弹题，等待手动作答。", "info");
-            } else if (lastQuiz.submitted && !lastQuiz.waitingReview &&
-                [...quiz.root.querySelectorAll("#spanNot, #spanNotBack, #spanNotBackPoint")].some(videoQuizVisible)) {
-              lastQuiz.waitingReview = true;
-              this.askStore.log("播放器显示本次作答未通过，请查看弹题反馈。", "info");
-            }
+            blockedByQuiz = true;
+            await sleep(0.5);
+            continue;
           }
-          blockedByQuiz = true;
-          await sleep(0.5);
-          continue;
+          lastQuiz = null;
+          if (ended || !unfinished || (duration > 0 && current >= duration)) {
+            this.updateMedia(current, duration, "播放完成");
+            this.askStore.log("视频播放完成（任务点完成），实际等待 " + fmtSec(Date.now() - started)
+              + "，视频时长 " + fmtDur(duration) + (state.rate ? "（" + state.rate + "×）" : ""), "success");
+            return;
+          }
+          this.updateMedia(current, duration, paused ? "已暂停" : "正在播放");
+          this.askStore.task.media.rate = state.rate;
+          if (blockedByQuiz) {
+            blockedByQuiz = false;
+            if (paused) pageAction(iframeWindow, "startVideo", { rate, volume: getConfig().mediaVolume });
+            this.askStore.log("视频弹题已关闭，继续播放。", "info");
+          } else if (paused) playerButton?.click();
+          if (Date.now() - lastProgress >= 60000) {
+            lastProgress = Date.now();
+            this.askStore.log("视频进度 " + fmtDur(current) + " / " + fmtDur(duration), "info");
+          }
+          await sleep(1);
         }
-        lastQuiz = null;
-        if (ended || !unfinished || (duration > 0 && current >= duration)) {
-          this.updateMedia(current, duration, "播放完成");
-          this.askStore.log("视频播放完成（任务点完成），实际等待 " + fmtSec(Date.now() - started)
-            + "，视频时长 " + fmtDur(duration) + (state.rate ? "（" + state.rate + "×）" : ""), "success");
-          return;
-        }
-        this.updateMedia(current, duration, paused ? "已暂停" : "正在播放");
-        this.askStore.task.media.rate = state.rate;
-        if (blockedByQuiz) {
-          blockedByQuiz = false;
-          if (paused) pageAction(iframeWindow, "startVideo", { rate, volume: getConfig().mediaVolume });
-          this.askStore.log("视频弹题已关闭，继续播放。", "info");
-        } else if (paused) playerButton?.click();
-        if (Date.now() - lastProgress >= 60000) {
-          lastProgress = Date.now();
-          this.askStore.log("视频进度 " + fmtDur(current) + " / " + fmtDur(duration), "info");
-        }
-        await sleep(1);
+      } finally {
+        pauseActions.delete(pause);
+        if (aborted()) try { pause(); } catch {}
       }
-      try { pageAction(iframeWindow, "pauseVideo"); } catch {}
       if (aborted()) this.askStore.log("视频任务已中止。", "info");
     }
     async answerVideoQuiz(iframeWindow, quiz, parsed, aborted) {
@@ -2927,12 +3345,14 @@
         await sleep(waitSec), this.askStore.insert(ques[i]), this.askStore.task.work.inx = i;
         // 修复：原脚本只读 window._aiQIdx 从不写入，导致每道题的日志都打印「第 1 题」
         window._aiQIdx = i;
-        let data = await getAnswers(ques[i], Timu[i], iframeWindow);
+        if (aborted()) return;
+        let data = await getAnswers(ques[i], Timu[i], iframeWindow, () => !aborted());
         if (stopIfAborted("检测到已手动切换章节，中止本章答题")) return;
         this.askStore.get(i).allAnswer = data;
         let aiHasAnswer = data.some(function(d) { var a = d.answer; return a && (typeof a === "string" ? a.length > 0 : a.length > 0); });
         aiHasAnswer && aiAnswered++;
-        let tmp = fillAnswer(data, ques[i], Timu[i], iframeWindow);
+        const tmp = await fillAnswer(data, ques[i], Timu[i], iframeWindow, () => !aborted());
+        if (aborted()) return;
         const ansText = flattenAnswers(data).join(" / ");
         tmp
           ? this.askStore.log("第 " + (i + 1) + " 题已写入页面：" + brief(ansText, 200), "success")
@@ -3594,7 +4014,7 @@
       }
       return true;
     }
-    async homework() {
+    async homework(isCurrent = programIsCurrent()) {
       // ★ 1.2.12：作业页同样可能是字体加密题面 —— 先解码，否则送给 AI 的是乱码。
       //   旧版 decode() 只在章节测验 work() 里调用，作业/考试页命中加密题时必然全错。
       decode(_unsafeWindow);
@@ -3614,11 +4034,14 @@
         this.askStore.log("第 " + (i + 1) + "/" + ques.length + " 题准备中：等待 " + waitSec + "s（答题间隔）后发送 AI 请求", "info");
         await sleep(waitSec), this.askStore.insert(ques[i]), this.askStore.task.work.inx = i;
         window._aiQIdx = i;
-        let data = await getAnswers(ques[i], Timu[i]);
+        if (!isCurrent()) return;
+        let data = await getAnswers(ques[i], Timu[i], _unsafeWindow, isCurrent);
+        if (!isCurrent()) return;
         this.askStore.get(i).allAnswer = data;
         const aiHas = data.some(function(d) { var a = d.answer; return a && (typeof a === "string" ? a.length > 0 : a.length > 0); });
         aiHas && aiAnswered++;
-        let tmp = fillAnswer(data, ques[i], Timu[i], _unsafeWindow);
+        const tmp = await fillAnswer(data, ques[i], Timu[i], _unsafeWindow, isCurrent);
+        if (!isCurrent()) return;
         const ansText = flattenAnswers(data).join(" / ");
         tmp
           ? this.askStore.log("第 " + (i + 1) + " 题已写入页面：" + brief(ansText, 200), "success")
@@ -3628,55 +4051,65 @@
       this.askStore.log("作业答题完成：共 " + ques.length + " 题，AI 给出答案 " + aiAnswered + " 题，成功写入页面 " + succ + " 题，耗时 " + fmtSec(Date.now() - answerStarted), aiAnswered === ques.length ? "success" : "error");
       this.askStore.task.status = "等待正式提交";
     }
-    async exam() {
-      // ★ 1.2.12：考试页同样可能是字体加密题面 —— 先解码，否则送给 AI 的是乱码，AI 只能照乱码作答。
-      //   decode() 在找不到 .font-cxsecret / 加密 <style> 时会立即返回，无副作用。
-      decode(_unsafeWindow);
-      this.askStore.reset(), this.askStore.count = 1, this.askStore.task.name = "考试";
-      this.askStore.log("开始考试答题：模型 " + (this.defaultConfig.aiModel || "默认") + "，答题间隔 " + this.defaultConfig.answerInterval + "s", "info");
-      let data = getQuestion("3", _unsafeWindow.document.body);
-      this.askStore.insert(data), this.askStore.task.work.inx = 0;
+    async exam(root, isCurrent) {
+      const config = getConfig();
+      this.askStore.reset();
+      this.askStore.task.name = "考试";
+      const data = getQuestion("3", root);
+      if (!data) {
+        this.askStore.log("未能识别本题题型，请手动作答并切换。", "error");
+        return;
+      }
+      this.askStore.count = 1;
+      this.askStore.log("开始考试答题：模型 " + (config.aiModel || "默认"), "info");
+      const question = vue.reactive(data);
+      question.dom = root;
+      this.askStore.insert(question);
       window._aiQIdx = 0;
-      const root = document.getElementsByClassName("mark_table")[0];
-      let data1 = await getAnswers(data, root);
-      this.askStore.get(0).allAnswer = data1;
-      let tmp = fillAnswer(data1, data, document.getElementsByClassName("mark_table")[0], _unsafeWindow);
-      const ansText = flattenAnswers(data1).join(" / ");
-      tmp
-        ? this.askStore.log("第 1 题已写入页面：" + brief(ansText, 200), "success")
-        : this.askStore.log("第 1 题写入失败（未匹配到选项/页面未接受），AI答案：" + brief(ansText || "(无)", 200), "error");
-      // 记录本题结果（面板状态色 + 展示文本）。tmp 只表示「是否写进页面」，不代表答案正确。
-      if (tmp) {
-        this.askStore.get(0).status = "primary";
-        this.askStore.get(0).answer = tmp;
-      } else {
-        this.askStore.get(0).status = "danger";
-        this.askStore.get(0).answer = "暂无答案";
-      }
-      if (!this.defaultConfig.autoExam) {
-        this.askStore.task.status = "未开启自动切换，等待手动切换";
+      const answers = await getAnswers(question, root, _unsafeWindow, isCurrent);
+      if (!isCurrent() || !getConfig().autoAnswer) return;
+      question.allAnswer = answers;
+      const textInputs = [...root.querySelectorAll("textarea:enabled:not([readonly])")];
+      const textAnswers = flattenAnswers(answers);
+      const canFill = !textInputs.length || textInputs.length === textAnswers.length;
+      const filled = canFill && await fillAnswer(answers, question, root, _unsafeWindow, isCurrent);
+      if (!isCurrent()) return;
+      question.status = filled ? "primary" : "danger";
+      question.answer = filled || "暂无答案";
+      if (!filled) {
+        this.askStore.log("本题答案未成功写入，已暂停切换，请手动检查。", "error");
         return;
       }
-      // ★ 1.2.12：考试页答案没写进页面时**绝不自动跳下一题**。
-      //   旧逻辑把 tmp 只用于状态色，只要 autoExam 开启就照样点「下一题」
-      //   ⇒ 空答案题被静默跳过；考试通常不可回改，一跳就是直接丢分，且用户看不到任何提示。
-      if (!tmp) {
-        this.askStore.log("第 1 题未能写入页面（无答案，或未匹配到选项）→ 已停止自动切换，请手动检查本题后再决定是否继续", "error");
-        this.askStore.task.status = "答题异常，已停止自动切换，请手动检查本题";
+      if (!getConfig().autoExam) {
+        this.askStore.log("考试自动切换已关闭，请手动切换。", "info");
         return;
       }
-      const waitSec = Number(this.defaultConfig.answerInterval) || 0;
-      this.askStore.log("等待 " + waitSec + "s 后自动切换到下一题", "info");
-      if (!await this.waitForAutoSwitch(waitSec)) return;
-      const nextButton = $('.nextDiv .jb_btn:contains("下一题")');
-      if (nextButton.length) nextButton.click();
-      else {
-        this.askStore.task.status = "已完成答题，请自行检查答案后提交";
-        this.askStore.log(this.askStore.task.status, "success");
+      const waitSec = Number(getConfig().answerInterval) || 0;
+      this.askStore.log("本题已填入答案，等待 " + waitSec + "s 后自动切换到下一题。", "info");
+      if (!await this.waitForAutoSwitch(waitSec) || !isCurrent()) return;
+      const currentConfig = getConfig();
+      if (!currentConfig.autoAnswer || !currentConfig.autoExam) {
+        this.askStore.log("考试自动切换已关闭，请手动切换。", "info");
+        return;
       }
-      // ★ 1.2.12：补上 resolve()。旧实现正常路径从不 resolve ⇒ 调用方 `await exam()` 永远挂起，
-      //   其后的代码（含「脚本初始化成功」日志）实际不会执行。
-      return;
+      const model = answerInputOf(root, root.ownerDocument);
+      const checked = root.querySelector(":checked, .check_answer, .check_answer_dx");
+      const textWritten = textInputs.length && textInputs.every((input) => input.value.trim());
+      const answerStillWritten = question.type === "1"
+        ? examMultipleSelection(root, question).join("") === filled && (!model || examChoiceAnswer(root, question).join("") === filled)
+        : (textInputs.length ? textWritten : (model ? model.value.trim() : checked));
+      if (!answerStillWritten) {
+        this.askStore.log("未能确认本题答案已写入，已暂停切换，请手动检查。", "error");
+        return;
+      }
+      const nextButton = examNextControl();
+      if (!nextButton) {
+        this.askStore.log("「下一题」当前不可用，请检查当前题目或答题进度。", "info");
+        return;
+      }
+      nextButton.click();
+      if (!isCurrent()) return;
+      this.askStore.log("已点击「下一题」，等待题目加载。", "info");
     }
     pdf(iframeWindow) {
       return new Promise(async (resolve) => {
@@ -3691,12 +4124,28 @@
   const _self = _unsafeWindow, top = _self.top;
   const pinia = pinia$1.createPinia(), formStore = useformStore(pinia);
   const pagePath = _self.location.pathname;
+  const examPath = /^\/(?:exam-ans|mooc-ans)\/exam\/test\/reVersionTestStartNew$/;
   const embeddedInChapter = hasChapterParent(_self);
   const standaloneQuiz = !chapterPaths.has(pagePath) && !!document.querySelector('.TiMu input[name^="answertype"]');
   const taskOwnsPanel = chapterPaths.has(pagePath) || standaloneQuiz || /\/mooc2\/work\/dowork$/.test(pagePath)
-    || pagePath === "/exam-ans/exam/test/reVersionTestStartNew";
+    || examPath.test(pagePath);
   if (!embeddedInChapter && !taskOwnsPanel) {
     vue.createApp(App).use(ElementPlus).use(pinia).mount(mountHost("cccxapp"));
+  }
+  function redirectOnStart(url) {
+    if (programRunning.value) {
+      location.href = url.href;
+      return;
+    }
+    if (taskOwnsPanel && !embeddedInChapter) {
+      const task = new Cx();
+      task.askStore.log("程序已暂停，开始后打开作答页面。", "info");
+    }
+    const stop = vue.watch(programRunning, (running) => {
+      if (!running) return;
+      stop();
+      location.href = url.href;
+    });
   }
   switch ((() => {
     document.body.oncopy = null, document.body.oncut = null, document.body.onpaste = null, document.body.onselectstart = null, document.body.ondragstart = null;
@@ -3709,7 +4158,7 @@
       if (new URL(location.href).searchParams.get("mooc2") === "1") {
         const url = new URL(location.href);
         url.searchParams.delete("mooc2");
-        location.href = url.href;
+        redirectOnStart(url);
       } else if (!embeddedInChapter && standaloneQuiz) showStandaloneQuiz();
       break;
     case "/mycourse/studentstudy":
@@ -3717,14 +4166,15 @@
     case "/mooc2-ans/mycourse/studentstudy":
       if (embeddedInChapter) break;
       if (new URL(location.href).searchParams.get("mooc2") !== "1") {
-        ElementPlus.ElNotification({ title: "Auto Ask", message: "暂不支持旧版章节，尝试切换至新版", type: "error" });
+        if (programRunning.value) ElementPlus.ElNotification({ title: "Auto Ask", message: "暂不支持旧版章节，尝试切换至新版", type: "error" });
         const url = new URL(location.href);
         url.searchParams.set("mooc2", "1");
-        location.href = url.href;
+        redirectOnStart(url);
         break;
       }
       const cxModel = new Cx();
       cxModel.askStore.redo = async () => {
+        if (!programRunning.value) return;
         const chapter = readChapterIdentity();
         if (chapter) setRedoChapterLock(chapter);
         cxModel.cancelPendingSwitch?.();
@@ -3745,9 +4195,9 @@
       cxModel.askStore.log("脚本初始化成功！", "success");
       // 构建标识：用于从 F12 控制台直接确认“当前实际运行的到底是哪一版脚本”，
       // 便于确认当前页面加载的扩展版本。
-      const BUILD_TAG = "2.1.8-chapter-loop";
+      const BUILD_TAG = "2.1.9-exam-review";
       try {
-        console.log("[构建] 学习通AI助手 已加载 | version=2.1.8 build=" + BUILD_TAG + " | 特征: 全帧递归找确认弹层 / 确定性直写答案模型#answer<qid> / 补写链路已修(改读allAnswer并拍平) / 及格线弹窗点取消(不重做) / 自动答题开关已接入(死开关修复) / 关闭自动提交或答案异常→调noSubmit暂存 / 暂存有三态回执(true/false/unknown,不再谎报) / 最大输出tokens可配(默认4096) / finish_reason截断重试 / 思考模式+强度可选 / 判断题精确匹配 / timeout=90s(超时额外重试1次) / 空答案自动重试 / 元数据加@connect*(任意API域名可用) / 模型列表自动获取+手动选择/输入+连接测试 / 选项字母按实际选项数动态生成(5选项不再选不到E) / 考试页无答案不自动跳题 / 作业与考试页也做字体解码 / 提示词按题型拆分(选择只出字母/判断只出两字/填空#分隔)+强制给出答案不留空 / 填空答案自动去首尾空格 / 安全加固(不向页面暴露store/接口返回纯文本防XSS/API地址限https或本地http/关闭自动拉取模型)");
+        console.log("[构建] 学习通AI助手 已加载 | version=2.1.9 build=" + BUILD_TAG + " | 特征: 全帧递归找确认弹层 / 确定性直写答案模型#answer<qid> / 补写链路已修(改读allAnswer并拍平) / 及格线弹窗点取消(不重做) / 自动答题开关已接入(死开关修复) / 关闭自动提交或答案异常→调noSubmit暂存 / 暂存有三态回执(true/false/unknown,不再谎报) / 最大输出tokens可配(默认4096) / finish_reason截断重试 / 思考模式+强度可选 / 判断题精确匹配 / timeout=90s(超时额外重试1次) / 空答案自动重试 / 元数据加@connect*(任意API域名可用) / 模型列表自动获取+手动选择/输入+连接测试 / 选项字母按实际选项数动态生成(5选项不再选不到E) / 考试页无答案不自动跳题 / 作业与考试页也做字体解码 / 提示词按题型拆分(选择只出字母/判断只出两字/填空#分隔)+强制给出答案不留空 / 填空答案自动去首尾空格 / 安全加固(不向页面暴露store/接口返回纯文本防XSS/API地址限https或本地http/关闭自动拉取模型)");
       } catch (e) {}
       // ===== 章节任务调度（支持“手动切章抢占”）=====
       // runningTask  是否有章节任务正在执行
@@ -3805,17 +4255,18 @@
         return !!redoChapterLock && (!chapter || chapter === redoChapterLock);
       };
       const startWork = async () => {
-        if (runningTask || cxModel.askStore.answering || chapterLocked()) return;
+        if (!programRunning.value || runningTask || cxModel.askStore.answering || chapterLocked()) return;
         runningTask = true;
         const myEpoch = ++taskEpoch;
-        const aborted = () => myEpoch !== taskEpoch;
+        const running = programIsCurrent();
+        const aborted = () => !running() || myEpoch !== taskEpoch;
         const ctx = { aborted };
         let bailed = false;
         const bail = () => {
           if (bailed) return;   // 一轮里会被多个检查点调用，只提示/记录一次
           bailed = true;
           SLOG("任务中止(epoch " + myEpoch + ")：检测到用户已切换内容");
-          cxModel.askStore.log("检测到已手动切换章节，已中止当前任务", "info");
+          cxModel.askStore.log(running() ? "检测到已手动切换章节，已中止当前任务" : "程序已暂停，开始后继续处理本章。", "info");
         };
         let doneChapterUrl = null, repeatSingleChapter = false;
         try {
@@ -3950,7 +4401,9 @@
           pendingKey = null;
           navSeen = false;
           const curKey = readChapterKey();
-          if (doneChapterUrl) {
+          if (!programRunning.value) {
+            handledKey = null;
+          } else if (doneChapterUrl) {
             // 正常跑完：记下本节；若这期间用户已手动切走，立即接手用户当前所在内容
             handledKey = repeatSingleChapter ? null : normalizeUrl(doneChapterUrl);
             if (!repeatSingleChapter && curKey && curKey !== handledKey) {
@@ -3972,12 +4425,13 @@
         }
       };
       setInterval(async () => {
+        if (!programRunning.value) return;
         try {
           await waitElementLoaded(_self, "#iframe");
           const cardsIframe = _self.document.querySelector("#iframe");
           if (!cardsIframe) return;
           await waitIframeLoaded(cardsIframe);
-          if (!cardsIframe.contentWindow) return;
+          if (!programRunning.value || !cardsIframe.contentWindow) return;
           const curUrl = readChapterUrl();
           const curKey = normalizeUrl(curUrl);
           if (!curKey || !readChapterIdentity()) return;
@@ -4055,25 +4509,102 @@
         break;
       }
       cxModel1.askStore.log("脚本初始化成功！", "success");
-      await cxModel1.runAnswerTask(() => cxModel1.homework());
-      break;
-    case "/exam-ans/exam/test/reVersionTestStartNew":
-      const cxModel2 = new Cx();
-      cxModel2.askStore.redo = async () => {
-        if (cxModel2.cancelPendingSwitch) {
-          cxModel2.cancelPendingSwitch();
-          await cxModel2.answerTask;
-        }
-        await cxModel2.redoQuestions(_unsafeWindow, "3", "考试", document.querySelectorAll(".mark_table"));
-        cxModel2.askStore.msg([cxModel2.askStore.task.status, "请手动切换题目后继续"].filter(Boolean).join(" · "));
+      let homeworkComplete = false;
+      const runHomework = async () => {
+        if (!programRunning.value || homeworkComplete || cxModel1.askStore.answering) return;
+        const running = programIsCurrent();
+        await cxModel1.runAnswerTask(() => cxModel1.homework(running));
+        homeworkComplete = running();
+        if (!homeworkComplete && programRunning.value) void runHomework();
       };
-      if (!getConfig().autoAnswer) {
-        cxModel2.askStore.task.name = "考试";
-        cxModel2.askStore.log("自动答题已关闭，等待手动操作。", "info");
-        break;
-      }
-      await cxModel2.runAnswerTask(() => cxModel2.exam());
+      vue.watch(programRunning, (running) => { if (running) void runHomework(); }, { immediate: true });
       break;
+    case "/mooc-ans/exam/test/reVersionTestStartNew":
+    case "/exam-ans/exam/test/reVersionTestStartNew": {
+      const exam = new Cx();
+      let handledQuestion = null;
+      let isCurrentExamQuestion;
+      let cancelReview;
+      exam.askStore.task.name = "考试";
+      exam.askStore.log(getConfig().autoAnswer ? "等待考试题目加载。" : "自动答题已关闭，等待手动操作。", "info");
+      const runCurrentQuestion = () => {
+        if (!programRunning.value || exam.askStore.reviewing) return;
+        if (exam.askStore.answering) {
+          if (exam.cancelPendingSwitch && isCurrentExamQuestion && !isCurrentExamQuestion()) exam.cancelPendingSwitch();
+          return;
+        }
+        if (!getConfig().autoAnswer) return;
+        const root = examQuestionRoot();
+        if (!root) return;
+        if (root.querySelector(".font-cxsecret")) decode(_unsafeWindow);
+        const identity = examQuestionIdentity(root);
+        if (identity === handledQuestion) return;
+        handledQuestion = identity;
+        isCurrentExamQuestion = () => examQuestionRoot() === root && examQuestionIdentity(root) === identity;
+        const running = programIsCurrent();
+        void exam.runAnswerTask(() => exam.exam(root, () => running() && !exam.askStore.reviewing && isCurrentExamQuestion())).finally(() => {
+          if (!running() && !exam.askStore.reviewing && handledQuestion === identity) handledQuestion = null;
+        });
+      };
+      exam.askStore.redo = async () => {
+        if (!programRunning.value || exam.askStore.reviewing) return;
+        const running = programIsCurrent();
+        const root = examQuestionRoot();
+        if (!root) return;
+        const identity = examQuestionIdentity(root);
+        handledQuestion = identity;
+        exam.cancelPendingSwitch?.();
+        await exam.answerTask;
+        const isCurrent = () => running() && !exam.askStore.reviewing && examQuestionRoot() === root && examQuestionIdentity(root) === identity;
+        if (!isCurrent()) return;
+        await exam.redoQuestions(_unsafeWindow, "3", "考试", [root], { isCurrent });
+        if (isCurrent()) exam.askStore.msg([exam.askStore.task.status, "请手动切换题目后继续"].filter(Boolean).join(" · "));
+      };
+      const reviewKey = examReviewKey();
+      const runReview = async (state) => {
+        const store = exam.askStore;
+        store.reviewing = true;
+        store.reviewReport = null;
+        exam.cancelPendingSwitch?.();
+        store.log(state.pending ? "正在恢复考试检查。" : "正在定位第一题。", "info");
+        let stopped = false;
+        const cancelled = new Promise((resolve) => {
+          cancelReview = () => { stopped = true; resolve(); };
+        });
+        const setHandled = (root) => { if (root) handledQuestion = examQuestionIdentity(root); };
+        let reason = "";
+        try {
+          await exam.answerTask;
+          await runExamReview(exam, state, {
+            active: () => !stopped,
+            cancelled,
+            checkpoint: (value) => runtime.examReview(reviewKey, value)
+          });
+        } catch (error) {
+          reason = error.message;
+        } finally {
+          try { await runtime.examReview(reviewKey, null); }
+          catch { reason ||= "检查状态清理失败，请刷新页面后重试。"; }
+          setHandled(examQuestionRoot());
+          cancelReview = undefined;
+          store.reviewing = false;
+        }
+        const report = { rows: state.rows, reason };
+        store.reviewReport = report;
+        store.log(reason ? "考试检查已停止。" : "考试检查完毕。", reason ? "info" : "success");
+        showExamReviewReport(report);
+      };
+      const saved = await runtime.examReview(reviewKey).catch(() => null);
+      exam.askStore.review = () => {
+        if (cancelReview) return cancelReview();
+        if (!programRunning.value) return;
+        return runReview({ rewind: true, rewound: [], checked: [], rows: [] });
+      };
+      if (saved?.pending) void runReview(saved);
+      else runCurrentQuestion();
+      setInterval(runCurrentQuestion, 500);
+      break;
+    }
     default:
       if (!embeddedInChapter && standaloneQuiz) showStandaloneQuiz();
   }

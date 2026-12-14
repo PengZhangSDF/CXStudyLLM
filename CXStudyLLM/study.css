@@ -25,3 +25,21 @@ div:has(> .el-overlay-dialog > .cx-task-dialog .cx-run[data-video-quiz]) { point
 .cx-vision-model-field .el-button + .el-button { margin-left: 0; }
 .cx-log-tools select { flex: 1; min-width: 0; border: 1px solid var(--el-border-color); border-radius: 4px;
   padding: 5px 7px; color: var(--el-text-color-primary); background: var(--el-bg-color); font: inherit; }
+.cx-exam-report { width: min(720px, calc(100vw - 28px)); }
+.cx-exam-report-body { max-height: 65vh; overflow: auto; overflow-wrap: anywhere; }
+.cx-exam-disputed-count { color: #a22023; }
+.cx-exam-result { margin: 10px 0; padding: 10px 12px; border-radius: 6px; border-left: 4px solid; }
+.cx-exam-disputed { background: #fff0f0; border-color: #b6292d; color: #811e21; }
+.cx-exam-unverified { background: #fff6df; border-color: #946400; color: #694a04; }
+.cx-exam-result h4, .cx-exam-result p { margin: 0 0 6px; }
+.cx-exam-result dl { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 4px 10px; margin: 0; }
+.cx-exam-result dd { margin: 0; white-space: pre-wrap; user-select: text; }
+[data-cx-exam-capture] :is(input, textarea, [contenteditable="true"], .edui-editor) { visibility: hidden !important; }
+[data-cx-exam-capture] :is(.check_answer, .check_answer_dx, [aria-checked="true"]) {
+  background: transparent !important; color: inherit !important; border-color: transparent !important; box-shadow: none !important;
+}
+[data-cx-exam-capture] :is(.check_answer, .check_answer_dx, [aria-checked="true"])::before,
+[data-cx-exam-capture] :is(.check_answer, .check_answer_dx, [aria-checked="true"])::after { visibility: hidden !important; }
+.cx-program-controls { display: flex; align-items: center; gap: 8px; }
+.cx-program-controls .el-button + .el-button { margin-left: 0; }
+.cx-program-controls span[role="status"] { color: var(--el-text-color-secondary); }

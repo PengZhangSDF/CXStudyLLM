@@ -86,6 +86,8 @@ export async function capturePage(tabId, { bounds, probe = false } = {}) {
       returnByValue: true
     });
     const pixelRatio = Number(result.value) || 1;
+    // DOM bounds and cssContentSize are CSS pixels. The CDP clip uses page-zoomed coordinates.
+    const browserZoom = await chrome.tabs.getZoom(tabId);
     const outputScale = Math.min(
       1,
       MAX_CAPTURE_WIDTH / width,
@@ -99,7 +101,8 @@ export async function capturePage(tabId, { bounds, probe = false } = {}) {
       format: "png",
       fromSurface: true,
       captureBeyondViewport: true,
-      clip: { x, y, width, height, scale: outputScale / pixelRatio }
+      clip: { x: x * browserZoom, y: y * browserZoom, width: width * browserZoom, height: height * browserZoom,
+        scale: outputScale / pixelRatio }
     });
     if (!data) throw new Error("Page.captureScreenshot：浏览器返回了空图片。");
     return {

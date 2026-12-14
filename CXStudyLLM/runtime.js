@@ -45,6 +45,15 @@
   });
   globalThis.CxStudyRuntime = {
     settings: loadSettings().catch(() => ({})),
+    programRunning: chrome.storage.local.get("studyProgramRunning").then(({ studyProgramRunning }) => studyProgramRunning !== false),
+    setProgramRunning(running) {
+      return chrome.storage.local.set({ studyProgramRunning: running });
+    },
+    watchProgramRunning(listener) {
+      chrome.storage.onChanged.addListener((changes, area) => {
+        if (area === "local" && changes.studyProgramRunning) listener(changes.studyProgramRunning.newValue !== false);
+      });
+    },
     watchSettings(update) {
       settingsListeners.add(update);
       return () => settingsListeners.delete(update);
@@ -61,6 +70,11 @@
     panelState: chrome.storage.local.get("studyPanelState").then((items) => items.studyPanelState || {}).catch(() => ({})),
     rememberPanel(state) {
       return chrome.storage.local.set({ studyPanelState: state });
+    },
+    async examReview(key, state) {
+      const result = await chrome.runtime.sendMessage({ type: "study:exam-review", key, state });
+      if (!result || result.error) throw new Error(result?.error || "扩展无法读取考试检查状态。");
+      return result.state;
     },
     xhr, capture, pageAction
   };

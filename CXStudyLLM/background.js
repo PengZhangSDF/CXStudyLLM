@@ -52,9 +52,31 @@ async function requestModel({ url, method, key, data, timeout }) {
   }
 }
 
+const examReviewPrefix = (tabId) => "examReview:" + tabId + ":";
+async function examReview({ key, state }, sender) {
+  const page = new URL(sender.url);
+  if (!/^\/(?:exam-ans|mooc-ans)\/exam\/test\/reVersionTestStartNew$/.test(page.pathname)) {
+    throw new Error("考试检查状态只能从考试页面访问。");
+  }
+  const slot = examReviewPrefix(sender.tab.id) + sender.frameId;
+  if (state === undefined) {
+    const { [slot]: saved } = await chrome.storage.session.get(slot);
+    return { state: saved?.key === key && saved.expires > Date.now() ? saved.state : null };
+  }
+  if (state === null) await chrome.storage.session.remove(slot);
+  else await chrome.storage.session.set({ [slot]: { key, state, expires: Date.now() + 120_000 } });
+  return {};
+}
+chrome.tabs.onRemoved.addListener(async (tabId) => {
+  const prefix = examReviewPrefix(tabId);
+  const keys = (await chrome.storage.session.getKeys()).filter((key) => key.startsWith(prefix));
+  if (keys.length) await chrome.storage.session.remove(keys);
+});
+
 chrome.runtime.onMessage.addListener((message, sender, reply) => {
   if (sender.id !== chrome.runtime.id || !sender.tab) return;
   let work;
+  if (message?.type === "study:exam-review") work = examReview(message, sender);
   if (message?.type === "study:capture") work = captureQuestion(sender, message.bounds);
   if (message?.type === "study:request") work = requestModel(message);
   if (message?.type === "study:font-table") {
